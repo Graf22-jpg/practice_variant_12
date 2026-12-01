@@ -1,1 +1,153 @@
-"""Робота з базою даних SQLite (модуль sqlite3)."""
+"""Робота з базою даних SQLite (модуль sqlite3).
+
+Модуль відповідає лише за зберігання: з'єднання, створення таблиць,
+початкове заповнення прайс-листа й транзакції. Бізнес-правил тут немає,
+їх перевіряють models.py та services.py.
+
+Структура таблиць відповідає docs/er-diagram.png та docs/data-model.md.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+DEFAULT_DB_PATH = Path(__file__).with_name("chemclean.db")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS clients (
+    client_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    full_name     TEXT    NOT NULL,
+    phone         TEXT    NOT NULL UNIQUE,
+    registered_at TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS services (
+    service_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT    NOT NULL UNIQUE,
+    base_price    NUMERIC NOT NULL CHECK (base_price > 0 AND base_price <= 100000),
+    duration_days INTEGER NOT NULL CHECK (duration_days BETWEEN 1 AND 30),
+    is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+    order_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    client_id   INTEGER NOT NULL REFERENCES clients (client_id) ON DELETE CASCADE,
+    accepted_at TEXT    NOT NULL,
+    ready_date  TEXT    NOT NULL,
+    is_urgent   INTEGER NOT NULL DEFAULT 0 CHECK (is_urgent IN (0, 1)),
+    discount    NUMERIC NOT NULL DEFAULT 0,
+    total_price NUMERIC NOT NULL,
+    status      TEXT    NOT NULL
+                CHECK (status IN ('ACCEPTED', 'IN_PROGRESS', 'READY', 'ISSUED', 'CANCELLED')),
+    issued_at   TEXT
+);
+
+CREATE TABLE IF NOT EXISTS order_items (
+    item_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id  INTEGER NOT NULL REFERENCES orders (order_id) ON DELETE CASCADE,
+    item_type TEXT    NOT NULL,
+    material  TEXT    NOT NULL CHECK (material IN ('NORMAL', 'DELICATE', 'LEATHER_FUR')),
+    color     TEXT    NOT NULL,
+    defects   TEXT,
+    price     NUMERIC NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS order_item_services (
+    item_id        INTEGER NOT NULL REFERENCES order_items (item_id) ON DELETE CASCADE,
+    service_id     INTEGER NOT NULL REFERENCES services (service_id) ON DELETE RESTRICT,
+    price_snapshot NUMERIC NOT NULL,
+    PRIMARY KEY (item_id, service_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_orders_client ON orders (client_id);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status);
+CREATE INDEX IF NOT EXISTS idx_items_order   ON order_items (order_id);
+"""
+
+# FR-10: початковий прайс-лист (назва, ціна в грн, тривалість у днях)
+DEFAULT_SERVICES: list[tuple[str, str, int]] = [
+    ("Хімчистка", "300.00", 3),
+    ("Аквачистка", "250.00", 2),
+    ("Прання", "120.00", 1),
+    ("Прасування", "80.00", 1),
+    ("Виведення плям", "150.00", 2),
+    ("Чистка шкіри та хутра", "600.00", 5),
+]
+
+
+class DatabaseError(Exception):
+    """Помилка роботи з базою даних (E-19)."""
+
+
+class Database:
+    """З'єднання з SQLite та службові операції над ним."""
+
+    def __init__(self, path: str | Path = DEFAULT_DB_PATH) -> None:
+        self.path = str(path)
+        try:
+            self.connection = sqlite3.connect(self.path)
+            self.connection.row_factory = sqlite3.Row
+            self.connection.execute("PRAGMA foreign_keys = ON;")
+        except sqlite3.Error as error:
+            raise DatabaseError(f"Не вдалося відкрити базу даних: {error}") from error
+
+    def initialize(self) -> None:
+        """Створює таблиці, якщо їх ще немає (FR-29), і заповнює прайс-лист (FR-10)."""
+        try:
+            with self.connection:
+                self.connection.executescript(SCHEMA)
+            if self.fetch_one("SELECT COUNT(*) AS n FROM services")["n"] == 0:
+                with self.transaction() as cur:
+                    cur.executemany(
+                        "INSERT INTO services (name, base_price, duration_days) VALUES (?, ?, ?)",
+                        DEFAULT_SERVICES,
+                    )
+        except sqlite3.Error as error:
+            raise DatabaseError(f"Не вдалося створити структуру бази даних: {error}") from error
+
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Cursor]:
+        """Кілька змін як одна операція: commit при успіху, rollback при помилці (E-19)."""
+        cursor = self.connection.cursor()
+        try:
+            yield cursor
+            self.connection.commit()
+        except sqlite3.Error as error:
+            self.connection.rollback()
+            raise DatabaseError(f"Помилка бази даних: {error}") from error
+        except Exception:
+            self.connection.rollback()
+            raise
+        finally:
+            cursor.close()
+
+    # Усі запити параметризовані: значення передаються через «?»
+    def fetch_one(self, sql: str, params: tuple = ()) -> sqlite3.Row | None:
+        try:
+            return self.connection.execute(sql, params).fetchone()
+        except sqlite3.Error as error:
+            raise DatabaseError(f"Помилка бази даних: {error}") from error
+
+    def fetch_all(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
+        try:
+            return self.connection.execute(sql, params).fetchall()
+        except sqlite3.Error as error:
+            raise DatabaseError(f"Помилка бази даних: {error}") from error
+
+    def execute(self, sql: str, params: tuple = ()) -> int:
+        """Виконує одну зміну в окремій транзакції. Повертає id вставленого рядка."""
+        with self.transaction() as cur:
+            cur.execute(sql, params)
+            return cur.lastrowid
+
+    def close(self) -> None:
+        self.connection.close()
+
+    def __enter__(self) -> Database:
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()

@@ -11,12 +11,25 @@
 
 | Клас | Призначення | Основні атрибути | Основні методи |
 |---|---|---|---|
-| `Client` | Клієнт хімчистки | id: int, fullName: str, phone: str, registeredAt: date, orders: list[Order] | update(), hasActiveOrders(), isRegular() |
-| `Service` | Позиція прайс-листа | id: int, name: str, basePrice: Decimal, durationDays: int, isActive: bool | update(), activate(), deactivate(), isAvailable() |
-| `Order` | Замовлення (квитанція) | number: int, client: Client, acceptedAt, readyDate, isUrgent, status: OrderStatus, discount, totalPrice, issuedAt, items: list[OrderItem] | addItem(), removeItem(), calculateTotal(), calculateReadyDate(), changeStatus(), cancel(), issue() |
-| `OrderItem` | Річ у замовленні | id: int, itemType: str, material: Material, color: str, defects: str, price: Decimal, services: dict[Service, Decimal] | addService(), removeService(), calculatePrice(), hasService() |
-| `OrderStatus` (enum) | Стан замовлення | ACCEPTED, IN_PROGRESS, READY, ISSUED, CANCELLED | — |
-| `Material` (enum) | Матеріал речі та його коефіцієнт | NORMAL (1.0), DELICATE (1.3), LEATHER_FUR (1.5) | coefficient() |
+| `Client` | Клієнт хімчистки | id, full_name, phone, registered_at, orders: list[Order] | update(), add_order(), active_orders(), has_active_orders(), issued_orders_count(), is_regular() |
+| `Service` | Позиція прайс-листа | id, name, base_price: Decimal, duration_days: int, is_active: bool | update(), activate(), deactivate(), is_available() |
+| `Order` | Замовлення (квитанція) | number, client: Client, accepted_at, ready_date, is_urgent, status: OrderStatus, discount, total_price, issued_at, items: list[OrderItem] | add_item(), remove_item(), set_urgent(), validate(), calculate_total(), calculate_ready_date(), recalculate(), can_change_to(), change_status(), cancel(), issue(), is_overdue() |
+| `OrderItem` | Річ у замовленні | id, item_type, material: Material, color, defects, price, services: dict[Service, Decimal] | add_service(), remove_service(), has_service(), max_duration(), calculate_price() |
+| `OrderStatus` (enum) | Стан замовлення | ACCEPTED, IN_PROGRESS, READY, ISSUED, CANCELLED | label, is_active |
+| `Material` (enum) | Матеріал речі та його коефіцієнт | NORMAL (1.0), DELICATE (1.3), LEATHER_FUR (1.5) | label, coefficient |
+
+Кожен клас має метод `__str__()` для зрозумілого відображення об'єкта. Назви атрибутів і методів записано в стилі Python (snake_case), як у коді `models.py`.
+
+Окремо в `models.py` визначено два винятки: `ValidationError` для некоректно введених даних (BR-01, BR-02) і `BusinessRuleError` для порушення бізнес-правил (BR-07 – BR-13).
+
+## 1.1. Розділення шарів програми
+
+| Модуль | Відповідальність | Чого не робить |
+|---|---|---|
+| `main.py` | Консольне меню, введення й виведення | Не містить бізнес-правил і SQL |
+| `services.py` | Сценарії роботи: викликає моделі для перевірки правил і `database.py` для збереження, перетворює рядки БД на об'єкти | Не виводить на екран |
+| `models.py` | Сутності предметної області та бізнес-правила | Не звертається до БД і не виводить на екран |
+| `database.py` | З'єднання з SQLite, створення таблиць, початковий прайс-лист, транзакції | Не містить бізнес-правил |
 
 ### Пояснення атрибутів
 

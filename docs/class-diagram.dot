@@ -7,35 +7,35 @@ digraph ClassDiagram {
   Client [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
       <tr><td bgcolor="#dbe8ff"><b>Client</b></td></tr>
-      <tr><td align="left" balign="left">-id: int<br align="left"/>-fullName: str<br align="left"/>-phone: str<br align="left"/>-registeredAt: date<br align="left"/>-orders: list[Order]<br align="left"/></td></tr>
-      <tr><td align="left" balign="left">+update(fullName: str, phone: str)<br align="left"/>+hasActiveOrders(): bool<br align="left"/>+isRegular(): bool<br align="left"/></td></tr>
+      <tr><td align="left" balign="left">+id: int<br align="left"/>+full_name: str<br align="left"/>+phone: str<br align="left"/>+registered_at: date<br align="left"/>+orders: list[Order]<br align="left"/></td></tr>
+      <tr><td align="left" balign="left">+update(full_name, phone)<br align="left"/>+add_order(order: Order)<br align="left"/>+active_orders(): list[Order]<br align="left"/>+has_active_orders(): bool<br align="left"/>+issued_orders_count(): int<br align="left"/>+is_regular(): bool<br align="left"/>+__str__(): str<br align="left"/></td></tr>
     </table>>];
 
   Order [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
       <tr><td bgcolor="#dbe8ff"><b>Order</b></td></tr>
-      <tr><td align="left" balign="left">-number: int<br align="left"/>-client: Client<br align="left"/>-acceptedAt: date<br align="left"/>-readyDate: date<br align="left"/>-isUrgent: bool<br align="left"/>-status: OrderStatus<br align="left"/>-discount: Decimal<br align="left"/>-totalPrice: Decimal<br align="left"/>-issuedAt: date<br align="left"/>-items: list[OrderItem]<br align="left"/></td></tr>
-      <tr><td align="left" balign="left">+addItem(item: OrderItem)<br align="left"/>+removeItem(item: OrderItem)<br align="left"/>+calculateTotal(): Decimal<br align="left"/>+calculateReadyDate(): date<br align="left"/>+changeStatus(newStatus: OrderStatus)<br align="left"/>+cancel()<br align="left"/>+issue(paymentConfirmed: bool)<br align="left"/></td></tr>
+      <tr><td align="left" balign="left">+number: int<br align="left"/>+client: Client<br align="left"/>+accepted_at: date<br align="left"/>+ready_date: date<br align="left"/>+is_urgent: bool<br align="left"/>+status: OrderStatus<br align="left"/>+discount: Decimal<br align="left"/>+total_price: Decimal<br align="left"/>+issued_at: date<br align="left"/>+items: list[OrderItem]<br align="left"/></td></tr>
+      <tr><td align="left" balign="left">+add_item(item: OrderItem)<br align="left"/>+remove_item(item: OrderItem)<br align="left"/>+set_urgent(is_urgent: bool)<br align="left"/>+validate()<br align="left"/>+calculate_total(): Decimal<br align="left"/>+calculate_ready_date(): date<br align="left"/>+recalculate()<br align="left"/>+can_change_to(status): bool<br align="left"/>+change_status(new_status: OrderStatus)<br align="left"/>+cancel()<br align="left"/>+issue(payment_confirmed: bool): bool<br align="left"/>+is_overdue(today: date): bool<br align="left"/>+__str__(): str<br align="left"/></td></tr>
     </table>>];
 
   OrderItem [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
       <tr><td bgcolor="#dbe8ff"><b>OrderItem</b></td></tr>
-      <tr><td align="left" balign="left">-id: int<br align="left"/>-itemType: str<br align="left"/>-material: Material<br align="left"/>-color: str<br align="left"/>-defects: str<br align="left"/>-price: Decimal<br align="left"/>-services: dict[Service, Decimal]<br align="left"/></td></tr>
-      <tr><td align="left" balign="left">+addService(service: Service, price: Decimal)<br align="left"/>+removeService(service: Service)<br align="left"/>+calculatePrice(): Decimal<br align="left"/>+hasService(service: Service): bool<br align="left"/></td></tr>
+      <tr><td align="left" balign="left">+id: int<br align="left"/>+item_type: str<br align="left"/>+material: Material<br align="left"/>+color: str<br align="left"/>+defects: str<br align="left"/>+price: Decimal<br align="left"/>+services: dict[Service, Decimal]<br align="left"/></td></tr>
+      <tr><td align="left" balign="left">+add_service(service: Service, price: Decimal)<br align="left"/>+remove_service(service: Service)<br align="left"/>+has_service(service: Service): bool<br align="left"/>+max_duration(): int<br align="left"/>+calculate_price(): Decimal<br align="left"/>+__str__(): str<br align="left"/></td></tr>
     </table>>];
 
   Service [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
       <tr><td bgcolor="#dbe8ff"><b>Service</b></td></tr>
-      <tr><td align="left" balign="left">-id: int<br align="left"/>-name: str<br align="left"/>-basePrice: Decimal<br align="left"/>-durationDays: int<br align="left"/>-isActive: bool<br align="left"/></td></tr>
-      <tr><td align="left" balign="left">+update(name: str, basePrice: Decimal, durationDays: int)<br align="left"/>+activate()<br align="left"/>+deactivate()<br align="left"/>+isAvailable(): bool<br align="left"/></td></tr>
+      <tr><td align="left" balign="left">+id: int<br align="left"/>+name: str<br align="left"/>+base_price: Decimal<br align="left"/>+duration_days: int<br align="left"/>+is_active: bool<br align="left"/></td></tr>
+      <tr><td align="left" balign="left">+update(name, base_price, duration_days)<br align="left"/>+activate()<br align="left"/>+deactivate()<br align="left"/>+is_available(): bool<br align="left"/>+__str__(): str<br align="left"/></td></tr>
     </table>>];
 
   OrderStatus [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
       <tr><td bgcolor="#f2f2f2"><i>&lt;&lt;enumeration&gt;&gt;</i><br/><b>OrderStatus</b></td></tr>
-      <tr><td align="left" balign="left">ACCEPTED<br align="left"/>IN_PROGRESS<br align="left"/>READY<br align="left"/>ISSUED<br align="left"/>CANCELLED<br align="left"/></td></tr>
+      <tr><td align="left" balign="left">ACCEPTED (Прийнято)<br align="left"/>IN_PROGRESS (В роботі)<br align="left"/>READY (Готово)<br align="left"/>ISSUED (Видано)<br align="left"/>CANCELLED (Скасовано)<br align="left"/></td></tr>
     </table>>];
 
   Material [label=<
