@@ -1,0 +1,50 @@
+-- SQL-схема бази даних chemclean.db (SQLite)
+-- Таблиці створюються програмно: database.py, Database.initialize()
+CREATE TABLE IF NOT EXISTS clients (
+    client_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    full_name     TEXT    NOT NULL,
+    phone         TEXT    NOT NULL UNIQUE,
+    registered_at TEXT    NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS services (
+    service_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    name          TEXT    NOT NULL UNIQUE,
+    base_price    NUMERIC NOT NULL CHECK (base_price > 0 AND base_price <= 100000),
+    duration_days INTEGER NOT NULL CHECK (duration_days BETWEEN 1 AND 30),
+    is_active     INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1))
+);
+
+CREATE TABLE IF NOT EXISTS orders (
+    order_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    client_id   INTEGER NOT NULL REFERENCES clients (client_id) ON DELETE CASCADE,
+    accepted_at TEXT    NOT NULL,
+    ready_date  TEXT    NOT NULL,
+    is_urgent   INTEGER NOT NULL DEFAULT 0 CHECK (is_urgent IN (0, 1)),
+    discount    NUMERIC NOT NULL DEFAULT 0,
+    total_price NUMERIC NOT NULL,
+    status      TEXT    NOT NULL
+                CHECK (status IN ('ACCEPTED', 'IN_PROGRESS', 'READY', 'ISSUED', 'CANCELLED')),
+    issued_at   TEXT
+);
+
+CREATE TABLE IF NOT EXISTS order_items (
+    item_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id  INTEGER NOT NULL REFERENCES orders (order_id) ON DELETE CASCADE,
+    item_type TEXT    NOT NULL,
+    material  TEXT    NOT NULL CHECK (material IN ('NORMAL', 'DELICATE', 'LEATHER_FUR')),
+    color     TEXT    NOT NULL,
+    defects   TEXT,
+    price     NUMERIC NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS order_item_services (
+    item_id        INTEGER NOT NULL REFERENCES order_items (item_id) ON DELETE CASCADE,
+    service_id     INTEGER NOT NULL REFERENCES services (service_id) ON DELETE RESTRICT,
+    price_snapshot NUMERIC NOT NULL,
+    PRIMARY KEY (item_id, service_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_orders_client ON orders (client_id);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status);
+CREATE INDEX IF NOT EXISTS idx_items_order   ON order_items (order_id);

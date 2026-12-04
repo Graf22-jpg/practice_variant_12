@@ -178,6 +178,27 @@ class Client:
 
 # ---------- Послуга ----------
 
+def validate_price(value) -> Decimal:
+    """Ціна послуги: більше 0 і не більше 100 000 грн (BR-02)."""
+    price = _to_decimal(value, "Ціна")
+    if not (Decimal("0") < price <= MAX_SERVICE_PRICE):
+        raise ValidationError(f"Ціна: більше 0 і не більше {MAX_SERVICE_PRICE} грн.")
+    return money(price)
+
+
+def validate_duration(value) -> int:
+    """Тривалість послуги: ціле число від 1 до 30 днів (BR-02)."""
+    if isinstance(value, bool):
+        raise ValidationError("Тривалість: очікується ціле число днів.")
+    try:
+        days = int(str(value).strip())
+    except ValueError:
+        raise ValidationError("Тривалість: очікується ціле число днів.") from None
+    if not (MIN_DURATION_DAYS <= days <= MAX_DURATION_DAYS):
+        raise ValidationError(f"Тривалість: від {MIN_DURATION_DAYS} до {MAX_DURATION_DAYS} днів.")
+    return days
+
+
 class Service:
     """Послуга з прайс-листа."""
 
@@ -192,21 +213,9 @@ class Service:
 
     @staticmethod
     def _validate(name, base_price, duration_days) -> tuple[str, Decimal, int]:
-        name = _required_text(name, "Назва послуги")
-        price = _to_decimal(base_price, "Ціна")
-        if not (Decimal("0") < price <= MAX_SERVICE_PRICE):
-            raise ValidationError(f"Ціна: більше 0 і не більше {MAX_SERVICE_PRICE} грн.")
-        if isinstance(duration_days, bool):
-            raise ValidationError("Тривалість: очікується ціле число днів.")
-        try:
-            days = int(str(duration_days).strip())
-        except ValueError:
-            raise ValidationError("Тривалість: очікується ціле число днів.") from None
-        if not (MIN_DURATION_DAYS <= days <= MAX_DURATION_DAYS):
-            raise ValidationError(
-                f"Тривалість: від {MIN_DURATION_DAYS} до {MAX_DURATION_DAYS} днів."
-            )
-        return name, money(price), days
+        return (_required_text(name, "Назва послуги"),
+                validate_price(base_price),
+                validate_duration(duration_days))
 
     def update(self, name=None, base_price=None, duration_days=None) -> None:
         """Змінює назву, ціну й/або тривалість (BR-02).
