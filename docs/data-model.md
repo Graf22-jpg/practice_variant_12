@@ -13,7 +13,7 @@
 |---|---|---|---|
 | `Client` | Клієнт хімчистки | id, full_name, phone, registered_at, orders: list[Order] | update(), add_order(), active_orders(), has_active_orders(), issued_orders_count(), is_regular() |
 | `Service` | Позиція прайс-листа | id, name, base_price: Decimal, duration_days: int, is_active: bool | update(), activate(), deactivate(), is_available() |
-| `Order` | Замовлення (квитанція) | number, client: Client, accepted_at, ready_date, is_urgent, status: OrderStatus, discount, total_price, issued_at, items: list[OrderItem] | add_item(), remove_item(), set_urgent(), validate(), calculate_total(), calculate_ready_date(), recalculate(), can_change_to(), change_status(), cancel(), issue(), is_overdue() |
+| `Order` | Замовлення (квитанція) | number, client: Client, accepted_at, ready_date, is_urgent, status: OrderStatus, discount, total_price, issued_at, items: list[OrderItem] | is_editable(), add_item(), remove_item(), set_urgent(), validate(), calculate_total(), calculate_ready_date(), recalculate(), can_change_to(), change_status(), cancel(), issue(), is_overdue() |
 | `OrderItem` | Річ у замовленні | id, item_type, material: Material, color, defects, price, services: dict[Service, Decimal] | add_service(), remove_service(), has_service(), max_duration(), calculate_price() |
 | `OrderStatus` (enum) | Стан замовлення | ACCEPTED, IN_PROGRESS, READY, ISSUED, CANCELLED | label, is_active |
 | `Material` (enum) | Матеріал речі та його коефіцієнт | NORMAL (1.0), DELICATE (1.3), LEATHER_FUR (1.5) | label, coefficient |

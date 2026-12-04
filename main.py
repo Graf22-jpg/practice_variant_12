@@ -66,6 +66,20 @@ def ask(prompt: str, convert: Callable[[str], object] = str, allow_empty: bool =
             print(f"  {error}")
 
 
+def ask_optional(prompt: str, convert: Callable[[str], object] = str):
+    """Як ask(), але порожній рядок (Enter) означає «залишити без змін» і повертає None."""
+    while True:
+        raw = input(f"{prompt} [Enter — без змін]: ").strip()
+        if raw == CANCEL_WORD:
+            raise Cancelled
+        if not raw:
+            return None
+        try:
+            return convert(raw)
+        except ValidationError as error:
+            print(f"  {error}")
+
+
 def ask_int(prompt: str) -> int:
     def to_int(raw: str) -> int:
         if not raw.isdigit():
@@ -120,6 +134,15 @@ def print_order_details(order: Order) -> None:
             print(f"      • {service.name}: {price} грн")
         print(f"      Вартість речі: {item.price} грн")
     print_totals(order)
+
+
+def print_client_card(client) -> None:
+    print(f"Клієнт #{client.id}")
+    print(f"  ПІБ:            {client.full_name}")
+    print(f"  Телефон:        {client.phone}")
+    print(f"  Зареєстровано:  {fmt_date(client.registered_at)}")
+    print(f"  Замовлень:      {len(client.orders)} (активних: {len(client.active_orders())}, "
+          f"виданих: {client.issued_orders_count()})")
 
 
 def print_totals(order: Order) -> None:
@@ -212,13 +235,49 @@ class ConsoleApp:
         )
         print(f"\nУсього клієнтів: {len(clients)}")
 
+    @action
+    def show_client(self) -> None:
+        client = self.app.get_client(ask_int("ID клієнта (0 — скасувати)"))
+        print()
+        print_client_card(client)
+
+    @action
+    def edit_client(self) -> None:
+        client = self.app.get_client(ask_int("ID клієнта (0 — скасувати)"))
+        print()
+        print_client_card(client)
+        print("\nНові дані:")
+        full_name = ask_optional("ПІБ", validate_full_name)
+        phone = ask_optional("Телефон", normalize_phone)
+        if full_name is None and phone is None:
+            print("Змін не внесено.")
+            return
+        client = self.app.update_client(client.id, full_name, phone)
+        print("\nДані клієнта оновлено:")
+        print_client_card(client)
+
+    @action
+    def delete_client(self) -> None:
+        client_id = ask_int("ID клієнта (0 — скасувати)")
+        client = self.app.check_client_deletable(client_id)   # BR-10 ще до підтвердження
+        print()
+        print_client_card(client)
+        if client.orders:
+            print(f"Разом із клієнтом буде видалено історію закритих замовлень: {len(client.orders)}.")
+        if not ask_yes_no("Видалити клієнта?"):
+            print("Видалення скасовано.")
+            return
+        self.app.delete_client(client_id)
+        print(f"Клієнта #{client_id} видалено.")
+
     def clients_menu(self) -> None:
         run_menu("Клієнти", [
             ("1", "Зареєструвати клієнта", self.register_client),
             ("2", "Переглянути всіх клієнтів", self.list_clients),
-            ("3", "Знайти клієнта (телефон / ПІБ)", not_implemented),
-            ("4", "Редагувати клієнта", not_implemented),
-            ("5", "Видалити клієнта", not_implemented),
+            ("3", "Переглянути клієнта за ID", self.show_client),
+            ("4", "Знайти клієнта (телефон / ПІБ)", not_implemented),
+            ("5", "Редагувати клієнта", self.edit_client),
+            ("6", "Видалити клієнта", self.delete_client),
         ], exit_label="Назад")
 
     # ---------- Прайс-лист ----------
@@ -248,12 +307,51 @@ class ConsoleApp:
         service = self.app.add_service(name, price, days)
         print(f"Послугу додано: {service}")
 
+    @action
+    def edit_service(self) -> None:
+        service = self.app.get_service(ask_int("ID послуги (0 — скасувати)"))
+        print(f"Поточні дані: {service}")
+        print("Нові дані (ціна в уже оформлених замовленнях не зміниться):")
+        name = ask_optional("Назва")
+        price = ask_optional("Ціна, грн", validate_price)
+        days = ask_optional("Тривалість, днів (1–30)", validate_duration)
+        if name is None and price is None and days is None:
+            print("Змін не внесено.")
+            return
+        service = self.app.update_service(service.id, name, price, days)
+        print(f"Послугу оновлено: {service}")
+
+    @action
+    def toggle_service(self) -> None:
+        service = self.app.get_service(ask_int("ID послуги (0 — скасувати)"))
+        print(f"Послуга: {service}")
+        if service.is_active:
+            question = "Деактивувати послугу? Вона зникне з вибору для нових замовлень"
+        else:
+            question = "Активувати послугу знову?"
+        if not ask_yes_no(question):
+            print("Змін не внесено.")
+            return
+        service = self.app.set_service_active(service.id, not service.is_active)
+        print(f"Готово: {service}")
+
+    @action
+    def delete_service(self) -> None:
+        service = self.app.check_service_deletable(ask_int("ID послуги (0 — скасувати)"))  # BR-11
+        print(f"Послуга: {service}")
+        if not ask_yes_no("Видалити послугу з прайс-листа?"):
+            print("Видалення скасовано.")
+            return
+        self.app.delete_service(service.id)
+        print(f"Послугу «{service.name}» видалено.")
+
     def price_list_menu(self) -> None:
         run_menu("Прайс-лист послуг", [
             ("1", "Переглянути прайс-лист", self.show_price_list),
             ("2", "Додати послугу", self.add_service),
-            ("3", "Редагувати послугу", not_implemented),
-            ("4", "Деактивувати / активувати послугу", not_implemented),
+            ("3", "Редагувати послугу", self.edit_service),
+            ("4", "Деактивувати / активувати послугу", self.toggle_service),
+            ("5", "Видалити послугу", self.delete_service),
         ], exit_label="Назад")
 
     # ---------- Оформлення замовлення ----------
@@ -350,6 +448,76 @@ class ConsoleApp:
         number = self.app.save_order(order)
         print(f"\nЗамовлення збережено. Номер квитанції: {number}")
 
+    # ---------- Зміна складу замовлення ----------
+
+    def _print_items_with_ids(self, order: Order) -> None:
+        for item in order.items:
+            print(f"  [ID {item.id}] {item}")
+        print_totals(order)
+        print(f"  {'Дата готовності:':<17}{fmt_date(order.ready_date)}")
+
+    @action
+    def add_order_item(self, number: int) -> None:
+        print("Нова річ (0 — скасувати)")
+        order = self.app.add_item_to_order(number, self._ask_item())
+        print("\nРіч додано. Оновлене замовлення:")
+        self._print_items_with_ids(order)
+
+    @action
+    def remove_order_item(self, number: int) -> None:
+        order = self.app.get_order(number)
+        self._print_items_with_ids(order)
+        item_id = ask_int("ID речі для видалення (0 — скасувати)")
+        if not any(i.id == item_id for i in order.items):
+            print(f"Речі #{item_id} немає в замовленні №{number}.")
+            return
+        if not ask_yes_no("Видалити річ із замовлення?"):
+            print("Видалення скасовано.")
+            return
+        order = self.app.remove_item_from_order(number, item_id)
+        print("\nРіч видалено. Оновлене замовлення:")
+        self._print_items_with_ids(order)
+
+    @action
+    def change_urgency(self, number: int) -> None:
+        order = self.app.get_order(number)
+        state = "термінове" if order.is_urgent else "звичайне"
+        if not ask_yes_no(f"Зараз замовлення {state}. Змінити?"):
+            print("Змін не внесено.")
+            return
+        order = self.app.set_order_urgent(number, not order.is_urgent)
+        print("\nОновлене замовлення:")
+        self._print_items_with_ids(order)
+
+    def _pick_editable_order(self) -> int | None:
+        """Знаходить замовлення за номером і перевіряє, що його склад можна змінювати."""
+        try:
+            number = ask_int("Номер замовлення (0 — скасувати)")
+            order = self.app.get_order(number)
+        except Cancelled:
+            print("Дію скасовано.")
+        except (BusinessRuleError, DatabaseError) as error:
+            print(f"Помилка: {error}")
+        else:
+            print()
+            print_order_details(order)
+            if order.is_editable():
+                return number
+            print(f"\nСклад можна змінювати лише для прийнятого замовлення. "   # E-15
+                  f"Поточний статус: {order.status.label}.")
+        pause()
+        return None
+
+    def edit_order(self) -> None:
+        number = self._pick_editable_order()
+        if number is None:
+            return
+        run_menu(f"Зміна замовлення №{number}", [
+            ("1", "Додати річ", lambda: self.add_order_item(number)),
+            ("2", "Видалити річ", lambda: self.remove_order_item(number)),
+            ("3", "Змінити терміновість", lambda: self.change_urgency(number)),
+        ], exit_label="Назад")
+
     # ---------- Перегляд замовлень ----------
 
     @action
@@ -389,10 +557,11 @@ class ConsoleApp:
             ("2", "Прайс-лист послуг", self.price_list_menu),
             ("3", "Оформити замовлення", self.create_order),
             ("4", "Перегляд і пошук замовлень", self.orders_view_menu),
-            ("5", "Змінити статус замовлення", not_implemented),
-            ("6", "Скасувати замовлення", not_implemented),
-            ("7", "Видати замовлення клієнту", not_implemented),
-            ("8", "Прострочені замовлення", not_implemented),
+            ("5", "Змінити склад замовлення", self.edit_order),
+            ("6", "Змінити статус замовлення", not_implemented),
+            ("7", "Скасувати замовлення", not_implemented),
+            ("8", "Видати замовлення клієнту", not_implemented),
+            ("9", "Прострочені замовлення", not_implemented),
         ], exit_label="Вихід")
 
 

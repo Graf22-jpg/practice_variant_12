@@ -345,8 +345,12 @@ class Order:
 
     # --- склад замовлення (BR-07) ---
 
+    def is_editable(self) -> bool:
+        """Склад замовлення можна змінювати лише у статусі «Прийнято» (BR-07)."""
+        return self.status is OrderStatus.ACCEPTED
+
     def _ensure_editable(self) -> None:
-        if self.status is not OrderStatus.ACCEPTED:
+        if not self.is_editable():
             raise BusinessRuleError(
                 "Склад можна змінювати лише для прийнятого замовлення."   # E-15
             )

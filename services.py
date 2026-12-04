@@ -111,6 +111,43 @@ class DryCleaningService:
             raise NotFoundError(f"Клієнта #{client_id} не знайдено.")
         return self._load_client(row)
 
+    def update_client(self, client_id: int, full_name: str | None = None,
+                      phone: str | None = None) -> Client:
+        """Змінює ПІБ і/або телефон клієнта (FR-03, BR-01)."""
+        client = self.get_client(client_id)
+        client.update(full_name, phone)
+        if self.db.fetch_one(
+            "SELECT 1 FROM clients WHERE phone = ? AND client_id <> ?", (client.phone, client.id)
+        ):
+            raise ValidationError("Клієнт з таким телефоном уже існує.")   # E-04
+        self.db.execute(
+            "UPDATE clients SET full_name = ?, phone = ? WHERE client_id = ?",
+            (client.full_name, client.phone, client.id),
+        )
+        return client
+
+    def check_client_deletable(self, client_id: int) -> Client:
+        """Перевірка BR-10 до запиту підтвердження. Повертає клієнта."""
+        client = self.get_client(client_id)
+        active = client.active_orders()
+        if active:
+            numbers = ", ".join(f"№{o.number}" for o in active)
+            raise BusinessRuleError(                                        # E-16
+                f"Клієнта не можна видалити: активних замовлень — {len(active)} ({numbers})."
+            )
+        return client
+
+    def delete_client(self, client_id: int) -> int:
+        """Видаляє клієнта разом з історією закритих замовлень (FR-04, BR-10).
+
+        Замовлення, речі та вибрані послуги видаляються каскадно
+        (ON DELETE CASCADE). Повертає кількість видалених замовлень.
+        """
+        client = self.check_client_deletable(client_id)
+        with self.db.transaction() as cur:
+            cur.execute("DELETE FROM clients WHERE client_id = ?", (client.id,))
+        return len(client.orders)
+
     def find_client_by_phone(self, phone: str) -> Client | None:
         row = self.db.fetch_one(
             "SELECT * FROM clients WHERE phone = ?", (normalize_phone(phone),)
@@ -167,6 +204,29 @@ class DryCleaningService:
         )
         return service
 
+    def service_usage_count(self, service_id: int) -> int:
+        row = self.db.fetch_one(
+            "SELECT COUNT(*) AS n FROM order_item_services WHERE service_id = ?", (service_id,)
+        )
+        return row["n"]
+
+    def check_service_deletable(self, service_id: int) -> Service:
+        service = self.get_service(service_id)
+        used = self.service_usage_count(service.id)
+        if used:
+            raise BusinessRuleError(                                        # E-17, BR-11
+                f"Послуга «{service.name}» використовується в замовленнях (записів: {used}), "
+                "тому її не можна видалити. Деактивуйте її замість видалення."
+            )
+        return service
+
+    def delete_service(self, service_id: int) -> Service:
+        """Видаляє послугу, яка ще не використовувалась у жодному замовленні (BR-11)."""
+        service = self.check_service_deletable(service_id)
+        with self.db.transaction() as cur:
+            cur.execute("DELETE FROM services WHERE service_id = ?", (service.id,))
+        return service
+
     # ---------- Замовлення (FR-11 – FR-16, FR-23, FR-27) ----------
 
     def new_order(self, client: Client, is_urgent: bool = False) -> Order:
@@ -196,26 +256,68 @@ class DryCleaningService:
                  order.status.name),
             )
             order_id = cur.lastrowid
-            item_ids = []
-            for item in order.items:
-                cur.execute(
-                    """INSERT INTO order_items (order_id, item_type, material, color, defects, price)
-                       VALUES (?, ?, ?, ?, ?, ?)""",
-                    (order_id, item.item_type, item.material.name, item.color,
-                     item.defects or None, str(item.price)),
-                )
-                item_ids.append(cur.lastrowid)
-                cur.executemany(
-                    """INSERT INTO order_item_services (item_id, service_id, price_snapshot)
-                       VALUES (?, ?, ?)""",
-                    [(item_ids[-1], service.id, str(price))
-                     for service, price in item.services.items()],
-                )
+            item_ids = [self._insert_item(cur, order_id, item) for item in order.items]
         # ідентифікатори присвоюємо лише після успішного commit
         order.number = order_id
         for item, item_id in zip(order.items, item_ids):
             item.id = item_id
         return order_id
+
+    @staticmethod
+    def _insert_item(cur: sqlite3.Cursor, order_id: int, item: OrderItem) -> int:
+        """INSERT речі та її послуг (зі збереженою ціною, BR-11). Повертає id речі."""
+        cur.execute(
+            """INSERT INTO order_items (order_id, item_type, material, color, defects, price)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (order_id, item.item_type, item.material.name, item.color,
+             item.defects or None, str(item.price)),
+        )
+        item_id = cur.lastrowid
+        cur.executemany(
+            "INSERT INTO order_item_services (item_id, service_id, price_snapshot) VALUES (?, ?, ?)",
+            [(item_id, service.id, str(price)) for service, price in item.services.items()],
+        )
+        return item_id
+
+    @staticmethod
+    def _update_order_totals(cur: sqlite3.Cursor, order: Order) -> None:
+        cur.execute(
+            """UPDATE orders SET is_urgent = ?, discount = ?, total_price = ?, ready_date = ?
+               WHERE order_id = ?""",
+            (int(order.is_urgent), str(order.discount), str(order.total_price),
+             order.ready_date.isoformat(), order.number),
+        )
+
+    # ---------- Зміна складу замовлення (FR-17, BR-07) ----------
+
+    def add_item_to_order(self, number: int, item: OrderItem) -> Order:
+        order = self.get_order(number)
+        order.add_item(item)              # перевірка статусу «Прийнято», ліміт 20 речей
+        with self.db.transaction() as cur:
+            item_id = self._insert_item(cur, order.number, item)
+            self._update_order_totals(cur, order)
+        item.id = item_id
+        return order
+
+    def remove_item_from_order(self, number: int, item_id: int) -> Order:
+        order = self.get_order(number)
+        item = next((i for i in order.items if i.id == item_id), None)
+        if item is None:
+            raise NotFoundError(f"Речі #{item_id} немає в замовленні №{number}.")
+        order.remove_item(item)           # не можна прибрати останню річ (BR-07)
+        with self.db.transaction() as cur:
+            # послуги речі видаляються каскадно (ON DELETE CASCADE)
+            cur.execute("DELETE FROM order_items WHERE item_id = ? AND order_id = ?",
+                        (item.id, order.number))
+            self._update_order_totals(cur, order)
+        return order
+
+    def set_order_urgent(self, number: int, is_urgent: bool) -> Order:
+        order = self.get_order(number)
+        order.set_urgent(is_urgent)
+        with self.db.transaction() as cur:
+            self._update_order_totals(cur, order)
+        return order
 
     def list_orders(self) -> list[Order]:
         """Усі замовлення з клієнтами (SELECT з JOIN), без складу речей."""
