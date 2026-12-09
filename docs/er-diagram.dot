@@ -57,9 +57,21 @@ digraph ER {
       <tr><td align="left">price_snapshot</td><td align="left">NUMERIC NOT NULL</td></tr>
     </table>>];
 
+  order_status_history [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="4">
+      <tr><td bgcolor="#e2f0d9" colspan="2"><b>order_status_history</b></td></tr>
+      <tr><td align="left"><b>PK</b> history_id</td><td align="left">INTEGER</td></tr>
+      <tr><td port="hist_fk" align="left"><b>FK</b> order_id</td><td align="left">INTEGER NOT NULL → orders</td></tr>
+      <tr><td align="left">status</td><td align="left">TEXT NOT NULL CHECK (5 статусів)</td></tr>
+      <tr><td align="left">changed_at</td><td align="left">TEXT NOT NULL</td></tr>
+      <tr><td align="left">comment</td><td align="left">TEXT NULL</td></tr>
+    </table>>];
+
   clients:client_id:e -> orders:client_fk:w [dir=both, arrowtail=tee, arrowhead=crow, taillabel="1", headlabel="0..*", labeldistance=2.2];
   orders:order_id:e -> order_items:order_fk:w [dir=both, arrowtail=tee, arrowhead=crow, taillabel="1", headlabel="1..20", labeldistance=2.2];
   order_items:item_id:e -> order_item_services:oi_fk:w [dir=both, arrowtail=tee, arrowhead=crow, taillabel="1", headlabel="1..*", labeldistance=2.2];
   services:service_id:e -> order_item_services:svc_fk:w [dir=both, arrowtail=tee, arrowhead=crow, taillabel="1", headlabel="0..*", labeldistance=2.2];
   { rank=same; order_items; services; }
+  orders:order_id:e -> order_status_history:hist_fk:w [dir=both, arrowtail=tee, arrowhead=crow, taillabel="1", headlabel="1..*", labeldistance=2.2];
+  { rank=same; order_items; order_status_history; }
 }

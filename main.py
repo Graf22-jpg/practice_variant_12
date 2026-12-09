@@ -16,9 +16,11 @@ from models import (
     REGULAR_DISCOUNT,
     URGENT_MARKUP,
     BusinessRuleError,
+    Client,
     Material,
     Order,
     OrderItem,
+    OrderStatus,
     ValidationError,
     money,
     normalize_phone,
@@ -134,6 +136,16 @@ def print_order_details(order: Order) -> None:
             print(f"      • {service.name}: {price} грн")
         print(f"      Вартість речі: {item.price} грн")
     print_totals(order)
+
+
+def print_status_history(rows) -> None:
+    if not rows:
+        return
+    print("  Історія статусів:")
+    for row in rows:
+        when = row["changed_at"].replace("T", " ")
+        comment = f" — {row['comment']}" if row["comment"] else ""
+        print(f"    {when}  {OrderStatus[row['status']].label}{comment}")
 
 
 def print_client_card(client) -> None:
@@ -370,9 +382,8 @@ class ConsoleApp:
         if not ask_yes_no("Зареєструвати нового клієнта?"):
             raise Cancelled
         full_name = ask("ПІБ", validate_full_name)
-        client = self.app.register_client(full_name, phone)
-        print(f"Клієнта зареєстровано. ID: {client.id}")
-        return client
+        print("Нового клієнта буде зареєстровано разом із підтвердженням замовлення.")
+        return Client(full_name, phone)          # ще без id: INSERT виконає save_order
 
     def _ask_material(self) -> Material:
         materials = list(Material)
@@ -445,8 +456,13 @@ class ConsoleApp:
         if not ask_yes_no("Підтвердити замовлення?"):
             print("Замовлення не збережено.")
             return
+        is_new_client = client.id is None
         number = self.app.save_order(order)
-        print(f"\nЗамовлення збережено. Номер квитанції: {number}")
+        if is_new_client:
+            print(f"\nКлієнта зареєстровано. ID: {client.id}")
+        print(f"\nЗамовлення прийнято. Номер квитанції: {number}")
+        print(f"Статус: {order.status.label}. Готовність: {fmt_date(order.ready_date)}. "
+              f"До сплати при видачі: {order.total_price} грн")
 
     # ---------- Зміна складу замовлення ----------
 
@@ -518,6 +534,62 @@ class ConsoleApp:
             ("3", "Змінити терміновість", lambda: self.change_urgency(number)),
         ], exit_label="Назад")
 
+    # ---------- Контроль статусів (основний бізнес-процес) ----------
+
+    def _print_order_short(self, order: Order) -> None:
+        print(f"Замовлення №{order.number}: {order.client.full_name}, {order.client.phone}")
+        print(f"  Речей: {len(order.items)} | Сума: {order.total_price} грн | "
+              f"Готовність: {fmt_date(order.ready_date)}"
+              + (" (термінове)" if order.is_urgent else ""))
+        print(f"  Поточний статус: {order.status.label}")
+
+    @action
+    def change_status(self) -> None:
+        number = ask_int("Номер замовлення (0 — скасувати)")
+        order = self.app.get_order(number)
+        print()
+        self._print_order_short(order)
+        options = self.app.next_statuses(order)
+        if not options:
+            hint = {
+                OrderStatus.READY: "Замовлення готове: оформіть видачу через пункт «Видати замовлення клієнту».",
+                OrderStatus.ISSUED: "Замовлення вже видано, його статус змінювати не можна.",
+                OrderStatus.CANCELLED: "Замовлення скасовано, його статус змінювати не можна.",
+            }[order.status]
+            print(hint)
+            return
+        print("Можливі переходи:")
+        for i, status in enumerate(options, start=1):
+            print(f"   {i}. {order.status.label} → {status.label}")
+
+        def to_status(raw: str) -> OrderStatus:
+            if raw.isdigit() and 1 <= int(raw) <= len(options):
+                return options[int(raw) - 1]
+            raise ValidationError(f"Оберіть номер від 1 до {len(options)}.")
+        new_status = options[0] if len(options) == 1 else ask("Новий статус (номер)", to_status)
+        if not ask_yes_no(f"Змінити статус на «{new_status.label}»?"):
+            print("Змін не внесено.")
+            return
+        order = self.app.change_order_status(number, new_status)
+        print(f"Статус замовлення №{number}: {order.status.label}.")
+        print_status_history(self.app.get_status_history(number))
+
+    @action
+    def cancel_order(self) -> None:
+        number = ask_int("Номер замовлення (0 — скасувати)")
+        order = self.app.get_order(number)
+        print()
+        self._print_order_short(order)
+        if order.status is not OrderStatus.ACCEPTED:          # BR-09, E-13
+            print("Скасувати можна лише прийняте замовлення, поки речі не передані в обробку.")
+            return
+        reason = ask("Причина скасування (Enter — без причини)", allow_empty=True)
+        if not ask_yes_no("Скасувати замовлення? Цю дію не можна відмінити"):
+            print("Замовлення не скасовано.")
+            return
+        self.app.cancel_order(number, reason)
+        print(f"Замовлення №{number} скасовано.")
+
     # ---------- Перегляд замовлень ----------
 
     @action
@@ -539,6 +611,7 @@ class ConsoleApp:
         number = ask_int("Номер замовлення (0 — скасувати)")
         print()
         print_order_details(self.app.get_order(number))
+        print_status_history(self.app.get_status_history(number))
 
     def orders_view_menu(self) -> None:
         run_menu("Перегляд і пошук замовлень", [
@@ -558,8 +631,8 @@ class ConsoleApp:
             ("3", "Оформити замовлення", self.create_order),
             ("4", "Перегляд і пошук замовлень", self.orders_view_menu),
             ("5", "Змінити склад замовлення", self.edit_order),
-            ("6", "Змінити статус замовлення", not_implemented),
-            ("7", "Скасувати замовлення", not_implemented),
+            ("6", "Змінити статус замовлення", self.change_status),
+            ("7", "Скасувати замовлення", self.cancel_order),
             ("8", "Видати замовлення клієнту", not_implemented),
             ("9", "Прострочені замовлення", not_implemented),
         ], exit_label="Вихід")

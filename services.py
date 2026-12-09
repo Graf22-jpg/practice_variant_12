@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from database import Database
@@ -234,34 +234,128 @@ class DryCleaningService:
         return Order(client, is_urgent=is_urgent)
 
     def save_order(self, order: Order) -> int:
-        """Зберігає нове замовлення в 3 пов'язані таблиці однією транзакцією.
+        """Основний бізнес-процес, крок 1: приймання замовлення (docs/business-process.md).
 
-        orders -> order_items -> order_item_services. Якщо будь-який INSERT
-        не вдасться, усе замовлення відкочується (E-19).
+        Однією транзакцією виконується:
+          1) INSERT clients — якщо клієнт новий (ще не має id);
+          2) INSERT orders — замовлення зі статусом «Прийнято»;
+          3) INSERT order_items і order_item_services — речі та послуги з фіксацією цін;
+          4) INSERT order_status_history — перший запис історії статусів.
+        Якщо будь-яка перевірка чи INSERT не вдасться, не зберігається нічого (E-19).
         """
         if order.number is not None:
             raise BusinessRuleError("Замовлення вже збережене.")
-        if order.client.id is None:
-            raise BusinessRuleError("Замовлення можна створити лише для клієнта з бази.")
         order.validate()        # BR-07
         order.recalculate()     # BR-03 – BR-06
 
+        client = order.client
         with self.db.transaction() as cur:
+            # --- повторна перевірка обмежень безпосередньо перед записом ---
+            if client.id is None:
+                cur.execute("SELECT 1 FROM clients WHERE phone = ?", (client.phone,))
+                if cur.fetchone():
+                    raise ValidationError("Клієнт з таким телефоном уже існує.")    # E-04
+            else:
+                cur.execute("SELECT 1 FROM clients WHERE client_id = ?", (client.id,))
+                if cur.fetchone() is None:
+                    raise NotFoundError(f"Клієнта #{client.id} не знайдено.")
+            for item in order.items:
+                for service in item.services:
+                    cur.execute("SELECT is_active FROM services WHERE service_id = ?", (service.id,))
+                    row = cur.fetchone()
+                    if row is None or not row["is_active"]:
+                        raise BusinessRuleError(                                     # E-10
+                            f"Послуга «{service.name}» більше недоступна для замовлення."
+                        )
+
+            # --- запис у пов'язані таблиці ---
+            client_id = client.id
+            if client_id is None:
+                cur.execute(
+                    "INSERT INTO clients (full_name, phone, registered_at) VALUES (?, ?, ?)",
+                    (client.full_name, client.phone, client.registered_at.isoformat()),
+                )
+                client_id = cur.lastrowid
             cur.execute(
                 """INSERT INTO orders (client_id, accepted_at, ready_date, is_urgent,
                                        discount, total_price, status, issued_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, NULL)""",
-                (order.client.id, order.accepted_at.isoformat(), order.ready_date.isoformat(),
+                (client_id, order.accepted_at.isoformat(), order.ready_date.isoformat(),
                  int(order.is_urgent), str(order.discount), str(order.total_price),
                  order.status.name),
             )
             order_id = cur.lastrowid
             item_ids = [self._insert_item(cur, order_id, item) for item in order.items]
+            self._add_history(cur, order_id, order.status, "Замовлення прийнято")
         # ідентифікатори присвоюємо лише після успішного commit
+        client.id = client_id
         order.number = order_id
         for item, item_id in zip(order.items, item_ids):
             item.id = item_id
         return order_id
+
+    # ---------- Статуси замовлення (FR-20, FR-21, BR-08, BR-09) ----------
+
+    @staticmethod
+    def _add_history(cur: sqlite3.Cursor, order_id: int, status: OrderStatus,
+                     comment: str | None = None) -> None:
+        cur.execute(
+            """INSERT INTO order_status_history (order_id, status, changed_at, comment)
+               VALUES (?, ?, ?, ?)""",
+            (order_id, status.name, datetime.now().isoformat(timespec="seconds"), comment),
+        )
+
+    def _save_status(self, order: Order, old_status: OrderStatus, comment: str) -> None:
+        """UPDATE orders + INSERT order_status_history в одній транзакції.
+
+        Умова «AND status = ?» гарантує, що статус змінюється саме з того,
+        який бачив користувач; інакше зміна відкочується.
+        """
+        with self.db.transaction() as cur:
+            cur.execute(
+                "UPDATE orders SET status = ?, issued_at = ? WHERE order_id = ? AND status = ?",
+                (order.status.name, order.issued_at.isoformat() if order.issued_at else None,
+                 order.number, old_status.name),
+            )
+            if cur.rowcount != 1:
+                raise BusinessRuleError("Статус замовлення вже змінено. Оновіть дані й повторіть.")
+            self._add_history(cur, order.number, order.status, comment)
+
+    def next_statuses(self, order: Order) -> list[OrderStatus]:
+        """Статуси, на які можна перейти через пункт «Змінити статус».
+
+        «Видано» і «Скасовано» мають окремі операції (видача з оплатою, скасування).
+        """
+        return [s for s in OrderStatus
+                if order.can_change_to(s) and s not in (OrderStatus.ISSUED, OrderStatus.CANCELLED)]
+
+    def change_order_status(self, number: int, new_status: OrderStatus) -> Order:
+        order = self.get_order(number)
+        if new_status in (OrderStatus.ISSUED, OrderStatus.CANCELLED):
+            raise BusinessRuleError(
+                "Для видачі та скасування використовуйте окремі пункти меню."
+            )
+        old_status = order.status
+        order.change_status(new_status)               # BR-08, E-12
+        comment = {
+            OrderStatus.IN_PROGRESS: "Речі передано в обробку",
+            OrderStatus.READY: "Обробку завершено, речі чекають на клієнта",
+        }.get(new_status)
+        self._save_status(order, old_status, comment)
+        return order
+
+    def cancel_order(self, number: int, reason: str = "") -> Order:
+        order = self.get_order(number)
+        old_status = order.status
+        order.cancel()                                # BR-09, E-13
+        self._save_status(order, old_status, f"Скасовано: {reason}" if reason else "Скасовано")
+        return order
+
+    def get_status_history(self, number: int) -> list[sqlite3.Row]:
+        return self.db.fetch_all(
+            "SELECT * FROM order_status_history WHERE order_id = ? ORDER BY history_id",
+            (number,),
+        )
 
     @staticmethod
     def _insert_item(cur: sqlite3.Cursor, order_id: int, item: OrderItem) -> int:

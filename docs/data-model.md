@@ -105,7 +105,19 @@
 | `defects` | TEXT | NULL | Опис дефектів (необов'язково) |
 | `price` | NUMERIC | NOT NULL | Вартість речі після коефіцієнта матеріалу |
 
-### 4.5. `order_item_services` (проміжна таблиця)
+### 4.5. `order_status_history`
+
+Додано на етапі реалізації основного бізнес-процесу ([business-process.md](business-process.md)).
+
+| Поле | Тип | Обмеження | Опис |
+|---|---|---|---|
+| `history_id` | INTEGER | **PRIMARY KEY**, AUTOINCREMENT | Ідентифікатор запису |
+| `order_id` | INTEGER | NOT NULL, **FOREIGN KEY** → `orders.order_id`, ON DELETE CASCADE | Замовлення |
+| `status` | TEXT | NOT NULL, CHECK (один із 5 статусів) | Новий статус |
+| `changed_at` | TEXT | NOT NULL | Дата й час зміни (ISO, до секунд) |
+| `comment` | TEXT | NULL | Пояснення («Речі передано в обробку», причина скасування) |
+
+### 4.6. `order_item_services` (проміжна таблиця)
 
 | Поле | Тип | Обмеження | Опис |
 |---|---|---|---|
@@ -123,6 +135,7 @@
 | `services` | `service_id` | — | — | Видалення заборонене, якщо є записи в `order_item_services` (BR-11) |
 | `orders` | `order_id` | `client_id` | `clients.client_id` | Видалення клієнта заборонене, якщо є активні замовлення (BR-10) |
 | `order_items` | `item_id` | `order_id` | `orders.order_id` | `ON DELETE CASCADE` |
+| `order_status_history` | `history_id` | `order_id` | `orders.order_id` | `ON DELETE CASCADE` |
 | `order_item_services` | (`item_id`, `service_id`) | `item_id`, `service_id` | `order_items.item_id`, `services.service_id` | `ON DELETE CASCADE` для `item_id` |
 
 У SQLite зовнішні ключі вмикаються командою `PRAGMA foreign_keys = ON;`, яку виконує `database.py` при кожному з'єднанні.

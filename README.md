@@ -92,6 +92,7 @@ practice_variant_12/
 - [Аналіз предметної області](docs/domain-analysis.md)
 - [Функціональні вимоги, User Stories, бізнес-правила](docs/requirements.md)
 - [CRUD-операції](docs/crud.md)
+- [Основний бізнес-процес](docs/business-process.md)
 - [SQL-схема бази даних](docs/schema.sql) (таблиці створюються програмно в `database.py`)
 - [Структура даних (класи, таблиці, ключі)](docs/data-model.md) та [діаграми класів і ER](docs/class-diagram.png)
 - [UML Use Case Diagram](docs/use-case.png) та [сценарії використання](docs/scenarios.md)

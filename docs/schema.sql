@@ -45,6 +45,16 @@ CREATE TABLE IF NOT EXISTS order_item_services (
     PRIMARY KEY (item_id, service_id)
 );
 
+CREATE TABLE IF NOT EXISTS order_status_history (
+    history_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id   INTEGER NOT NULL REFERENCES orders (order_id) ON DELETE CASCADE,
+    status     TEXT    NOT NULL
+               CHECK (status IN ('ACCEPTED', 'IN_PROGRESS', 'READY', 'ISSUED', 'CANCELLED')),
+    changed_at TEXT    NOT NULL,
+    comment    TEXT
+);
+
 CREATE INDEX IF NOT EXISTS idx_orders_client ON orders (client_id);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status);
 CREATE INDEX IF NOT EXISTS idx_items_order   ON order_items (order_id);
+CREATE INDEX IF NOT EXISTS idx_history_order ON order_status_history (order_id);
