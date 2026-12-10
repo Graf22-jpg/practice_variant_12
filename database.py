@@ -123,7 +123,37 @@ DEFAULT_SERVICES: list[tuple[str, str, int]] = [
 
 
 class DatabaseError(Exception):
-    """Помилка роботи з базою даних (E-19)."""
+    """Помилка роботи з базою даних (E-19). Повідомлення зрозуміле користувачу."""
+
+
+# Зрозумілі пояснення для обмежень SQLite (текст помилки sqlite3 -> повідомлення)
+_CONSTRAINT_MESSAGES = [
+    ("UNIQUE constraint failed: clients.phone", "клієнт з таким телефоном уже існує"),
+    ("UNIQUE constraint failed: services.name", "послуга з такою назвою вже є"),
+    ("UNIQUE constraint failed: payments.order_id", "це замовлення вже оплачено"),
+    ("UNIQUE constraint failed: order_item_services", "цю послугу вже додано до речі"),
+    ("UNIQUE constraint failed", "запис із такими даними вже існує"),
+    ("FOREIGN KEY constraint failed", "запис пов'язаний з іншими даними або посилається на неіснуючий запис"),
+    ("CHECK constraint failed", "значення не відповідає обмеженням таблиці"),
+    ("NOT NULL constraint failed", "не заповнено обов'язкове поле"),
+]
+
+
+def translate_error(error: Exception) -> str:
+    """Перетворює помилку sqlite3 на повідомлення українською (E-19)."""
+    text = str(error)
+    if isinstance(error, OverflowError):
+        return "Помилка бази даних: число завелике для збереження."
+    if isinstance(error, sqlite3.IntegrityError):
+        for pattern, message in _CONSTRAINT_MESSAGES:
+            if pattern in text:
+                return f"Помилка бази даних: {message}."
+        return f"Помилка бази даних: {text}."          # повідомлення тригера (RAISE)
+    if isinstance(error, sqlite3.OperationalError) and "locked" in text:
+        return "Помилка бази даних: база зайнята іншою програмою. Спробуйте ще раз."
+    if isinstance(error, sqlite3.DatabaseError) and "not a database" in text:
+        return "Помилка бази даних: файл бази пошкоджений або не є базою SQLite."
+    return f"Помилка бази даних: {text}."
 
 
 class Database:
@@ -132,11 +162,11 @@ class Database:
     def __init__(self, path: str | Path = DEFAULT_DB_PATH) -> None:
         self.path = str(path)
         try:
-            self.connection = sqlite3.connect(self.path)
+            self.connection = sqlite3.connect(self.path, timeout=5)
             self.connection.row_factory = sqlite3.Row
             self.connection.execute("PRAGMA foreign_keys = ON;")
         except sqlite3.Error as error:
-            raise DatabaseError(f"Не вдалося відкрити базу даних: {error}") from error
+            raise DatabaseError(f"Не вдалося відкрити базу даних {self.path}: {error}") from error
 
     def initialize(self) -> None:
         """Створює таблиці, якщо їх ще немає (FR-29), і заповнює прайс-лист (FR-10)."""
@@ -149,8 +179,8 @@ class Database:
                         "INSERT INTO services (name, base_price, duration_days) VALUES (?, ?, ?)",
                         DEFAULT_SERVICES,
                     )
-        except sqlite3.Error as error:
-            raise DatabaseError(f"Не вдалося створити структуру бази даних: {error}") from error
+        except (sqlite3.Error, OverflowError) as error:
+            raise DatabaseError(f"Не вдалося підготувати базу даних. {translate_error(error)}") from error
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Cursor]:
@@ -159,9 +189,9 @@ class Database:
         try:
             yield cursor
             self.connection.commit()
-        except sqlite3.Error as error:
+        except (sqlite3.Error, OverflowError) as error:
             self.connection.rollback()
-            raise DatabaseError(f"Помилка бази даних: {error}") from error
+            raise DatabaseError(translate_error(error)) from error
         except Exception:
             self.connection.rollback()
             raise
@@ -172,14 +202,14 @@ class Database:
     def fetch_one(self, sql: str, params: tuple = ()) -> sqlite3.Row | None:
         try:
             return self.connection.execute(sql, params).fetchone()
-        except sqlite3.Error as error:
-            raise DatabaseError(f"Помилка бази даних: {error}") from error
+        except (sqlite3.Error, OverflowError) as error:
+            raise DatabaseError(translate_error(error)) from error
 
     def fetch_all(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
         try:
             return self.connection.execute(sql, params).fetchall()
-        except sqlite3.Error as error:
-            raise DatabaseError(f"Помилка бази даних: {error}") from error
+        except (sqlite3.Error, OverflowError) as error:
+            raise DatabaseError(translate_error(error)) from error
 
     def execute(self, sql: str, params: tuple = ()) -> int:
         """Виконує одну зміну в окремій транзакції. Повертає id вставленого рядка."""

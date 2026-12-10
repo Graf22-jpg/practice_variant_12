@@ -7,6 +7,7 @@ models.py і services.py, роботу з SQLite — database.py.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from decimal import Decimal
 from functools import wraps
@@ -25,10 +26,16 @@ from models import (
     PaymentMethod,
     ValidationError,
     money,
+    MAX_COMMENT_LENGTH,
     normalize_phone,
+    optional_text,
+    validate_color,
+    validate_defects,
     validate_duration,
     validate_full_name,
+    validate_item_type,
     validate_price,
+    validate_service_name,
 )
 from services import DryCleaningService
 
@@ -37,6 +44,8 @@ VARIANT = 12
 
 NOT_IMPLEMENTED_MESSAGE = "Функція буде реалізована пізніше."
 CANCEL_WORD = "0"
+MAX_ID_DIGITS = 9            # ID та номери: до 999 999 999 (захист від переповнення INTEGER у SQLite)
+_NUMBER = re.compile(r"[0-9]+")
 
 # Пункт меню: (клавіша, назва, обробник)
 MenuItem = tuple[str, str, Callable[[], None]]
@@ -84,12 +93,33 @@ def ask_optional(prompt: str, convert: Callable[[str], object] = str):
             print(f"  {error}")
 
 
+def parse_number(raw: str) -> int:
+    """Ціле невід'ємне число лише з цифр 0–9, не довше MAX_ID_DIGITS знаків.
+
+    str.isdigit() тут не підходить: він вважає цифрами «²», «٣» тощо,
+    на яких int() аварійно завершується.
+    """
+    raw = raw.strip()
+    if not _NUMBER.fullmatch(raw):
+        raise ValidationError("Введіть ціле додатне число (лише цифри 0–9).")
+    if len(raw) > MAX_ID_DIGITS:
+        raise ValidationError(f"Число завелике: не більше {MAX_ID_DIGITS} цифр.")
+    return int(raw)
+
+
+def parse_choice(raw: str, count: int) -> int:
+    """Номер варіанта зі списку від 1 до count. Повертає індекс (з 0)."""
+    try:
+        number = parse_number(raw)
+    except ValidationError:
+        number = 0
+    if not 1 <= number <= count:
+        raise ValidationError(f"Оберіть номер від 1 до {count}.")
+    return number - 1
+
+
 def ask_int(prompt: str) -> int:
-    def to_int(raw: str) -> int:
-        if not raw.isdigit():
-            raise ValidationError("Введіть ціле додатне число.")
-        return int(raw)
-    return ask(prompt, to_int)
+    return ask(prompt, parse_number)
 
 
 def ask_yes_no(prompt: str) -> bool:
@@ -187,7 +217,13 @@ def action(handler: Callable[..., None]) -> Callable[..., None]:
         except (ValidationError, BusinessRuleError) as error:
             print(f"Помилка: {error}")
         except DatabaseError as error:          # E-19: без аварійного завершення
-            print(f"Помилка бази даних: {error}")
+            print(error)
+            print("Зміни не збережено (транзакцію відкочено).")
+        except (KeyboardInterrupt, EOFError):
+            raise                               # обробляються в main(): коректний вихід
+        except Exception as error:              # захист від непередбачених помилок
+            print(f"Непередбачена помилка: {type(error).__name__}: {error}")
+            print("Операцію перервано, дані не змінено. Програма продовжує роботу.")
         pause()
     return wrapper
 
@@ -319,7 +355,7 @@ class ConsoleApp:
     @action
     def add_service(self) -> None:
         print("Нова послуга (0 — скасувати)")
-        name = ask("Назва")
+        name = ask("Назва", validate_service_name)
         price = ask("Ціна, грн", validate_price)
         days = ask("Тривалість, днів (1–30)", validate_duration)
         service = self.app.add_service(name, price, days)
@@ -330,7 +366,7 @@ class ConsoleApp:
         service = self.app.get_service(ask_int("ID послуги (0 — скасувати)"))
         print(f"Поточні дані: {service}")
         print("Нові дані (ціна в уже оформлених замовленнях не зміниться):")
-        name = ask_optional("Назва")
+        name = ask_optional("Назва", validate_service_name)
         price = ask_optional("Ціна, грн", validate_price)
         days = ask_optional("Тривалість, днів (1–30)", validate_duration)
         if name is None and price is None and days is None:
@@ -396,21 +432,21 @@ class ConsoleApp:
         for i, m in enumerate(materials, start=1):
             print(f"   {i}. {m.label} (×{m.coefficient})")
 
-        def to_material(raw: str) -> Material:
-            if raw.isdigit() and 1 <= int(raw) <= len(materials):
-                return materials[int(raw) - 1]
-            raise ValidationError(f"Оберіть номер матеріалу від 1 до {len(materials)}.")  # E-11
-        return ask("Матеріал (номер)", to_material)
+        return ask("Матеріал (номер)", lambda raw: materials[parse_choice(raw, len(materials))])  # E-11
 
     def _ask_services(self, item: OrderItem) -> None:
         all_services = {s.id: s for s in self.app.list_services()}
 
         def to_services(raw: str):
             parts = [p.strip() for p in raw.replace(";", ",").split(",") if p.strip()]
-            if not parts or not all(p.isdigit() for p in parts):
+            if not parts:
                 raise ValidationError("Введіть ID послуг через кому, наприклад: 1, 5.")
+            try:
+                ids = [parse_number(p) for p in parts]
+            except ValidationError:
+                raise ValidationError("Введіть ID послуг через кому, наприклад: 1, 5.") from None
             chosen = []
-            for service_id in map(int, parts):
+            for service_id in ids:
                 service = all_services.get(service_id)
                 if service is None:
                     raise ValidationError(f"Послугу #{service_id} не знайдено.")              # E-07
@@ -425,10 +461,10 @@ class ConsoleApp:
             item.add_service(service)
 
     def _ask_item(self) -> OrderItem:
-        item_type = ask("Тип виробу (пальто, сукня…)")
+        item_type = ask("Тип виробу (пальто, сукня…)", validate_item_type)
         material = self._ask_material()
-        color = ask("Колір")
-        defects = ask("Дефекти (Enter — немає)", allow_empty=True)
+        color = ask("Колір", validate_color)
+        defects = ask("Дефекти (Enter — немає)", validate_defects, allow_empty=True)
         item = OrderItem(item_type, material, color, defects)
         self._print_services(only_active=True)
         self._ask_services(item)
@@ -518,8 +554,10 @@ class ConsoleApp:
             order = self.app.get_order(number)
         except Cancelled:
             print("Дію скасовано.")
-        except (BusinessRuleError, DatabaseError) as error:
+        except BusinessRuleError as error:
             print(f"Помилка: {error}")
+        except DatabaseError as error:
+            print(error)
         else:
             print()
             print_order_details(order)
@@ -569,11 +607,8 @@ class ConsoleApp:
             event = TRANSITION_EVENTS[(order.status, status)]
             print(f"   {i}. {event} ({order.status.label} → {status.label})")
 
-        def to_status(raw: str) -> OrderStatus:
-            if raw.isdigit() and 1 <= int(raw) <= len(options):
-                return options[int(raw) - 1]
-            raise ValidationError(f"Оберіть номер від 1 до {len(options)}.")
-        new_status = options[0] if len(options) == 1 else ask("Новий статус (номер)", to_status)
+        new_status = options[0] if len(options) == 1 else ask(
+            "Новий статус (номер)", lambda raw: options[parse_choice(raw, len(options))])
         if not ask_yes_no(f"Змінити статус на «{new_status.label}»?"):
             print("Змін не внесено.")
             return
@@ -590,7 +625,8 @@ class ConsoleApp:
         if order.status is not OrderStatus.ACCEPTED:          # BR-09, E-13
             print("Скасувати можна лише прийняте замовлення, поки речі не передані в обробку.")
             return
-        reason = ask("Причина скасування (Enter — без причини)", allow_empty=True)
+        reason = ask("Причина скасування (Enter — без причини)",
+                     lambda raw: optional_text(raw, "Причина", MAX_COMMENT_LENGTH), allow_empty=True)
         if not ask_yes_no("Скасувати замовлення? Цю дію не можна відмінити"):
             print("Замовлення не скасовано.")
             return
@@ -627,11 +663,7 @@ class ConsoleApp:
         for i, m in enumerate(methods, start=1):
             print(f"   {i}. {m.label}")
 
-        def to_method(raw: str) -> PaymentMethod:
-            if raw.isdigit() and 1 <= int(raw) <= len(methods):
-                return methods[int(raw) - 1]
-            raise ValidationError(f"Оберіть номер від 1 до {len(methods)}.")
-        method = ask("Спосіб оплати (номер)", to_method)
+        method = ask("Спосіб оплати (номер)", lambda raw: methods[parse_choice(raw, len(methods))])
 
         if not ask_yes_no(f"Оплату {order.total_price} грн отримано повністю?"):
             print("Оплату не підтверджено. Замовлення не видано, статус залишається «Готово».")

@@ -67,6 +67,12 @@ def _to_decimal(value, field: str) -> Decimal:
     return result
 
 
+MAX_NAME_LENGTH = 100        # назва послуги, тип виробу
+MAX_COLOR_LENGTH = 50
+MAX_DEFECTS_LENGTH = 300
+MAX_COMMENT_LENGTH = 200     # причина скасування
+
+
 def _required_text(value: str, field: str, max_length: int = 100) -> str:
     text = " ".join(str(value or "").split())
     if not text:
@@ -224,11 +230,37 @@ class Client:
 # ---------- Послуга ----------
 
 def validate_price(value) -> Decimal:
-    """Ціна послуги: більше 0 і не більше 100 000 грн (BR-02)."""
+    """Ціна послуги: більше 0 і не більше 100 000 грн, до 2 знаків після коми (BR-02)."""
     price = _to_decimal(value, "Ціна")
     if not (Decimal("0") < price <= MAX_SERVICE_PRICE):
         raise ValidationError(f"Ціна: більше 0 і не більше {MAX_SERVICE_PRICE} грн.")
+    if price != price.quantize(MONEY_STEP, rounding=ROUND_HALF_UP):
+        raise ValidationError("Ціна: не більше 2 знаків після коми (копійки).")
     return money(price)
+
+
+def validate_service_name(value: str) -> str:
+    return _required_text(value, "Назва послуги", MAX_NAME_LENGTH)
+
+
+def validate_item_type(value: str) -> str:
+    return _required_text(value, "Тип виробу", MAX_NAME_LENGTH)
+
+
+def validate_color(value: str) -> str:
+    return _required_text(value, "Колір", MAX_COLOR_LENGTH)
+
+
+def optional_text(value: str, field: str, max_length: int) -> str:
+    """Необов'язковий текст (дефекти, причина): порожній рядок дозволено, довжина обмежена."""
+    text = " ".join(str(value or "").split())
+    if len(text) > max_length:
+        raise ValidationError(f"{field}: не більше {max_length} символів.")
+    return text
+
+
+def validate_defects(value: str) -> str:
+    return optional_text(value, "Дефекти", MAX_DEFECTS_LENGTH)
 
 
 def validate_duration(value) -> int:
@@ -258,7 +290,7 @@ class Service:
 
     @staticmethod
     def _validate(name, base_price, duration_days) -> tuple[str, Decimal, int]:
-        return (_required_text(name, "Назва послуги"),
+        return (validate_service_name(name),
                 validate_price(base_price),
                 validate_duration(duration_days))
 
@@ -314,10 +346,10 @@ class OrderItem:
         if not isinstance(material, Material):
             raise ValidationError("Матеріал: оберіть значення зі списку.")
         self.id = item_id
-        self.item_type = _required_text(item_type, "Тип виробу")
+        self.item_type = validate_item_type(item_type)
         self.material = material
-        self.color = _required_text(color, "Колір", max_length=50)
-        self.defects = " ".join(str(defects or "").split())
+        self.color = validate_color(color)
+        self.defects = validate_defects(defects)
         # послуга -> ціна послуги на момент оформлення (BR-11)
         self.services: dict[Service, Decimal] = {}
         self.price = Decimal("0.00")
