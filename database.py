@@ -79,6 +79,32 @@ CREATE TABLE IF NOT EXISTS payments (
     paid_at    TEXT    NOT NULL
 );
 
+-- Машина станів замовлення на рівні БД (docs/states.md).
+-- Дублює ALLOWED_TRANSITIONS із models.py: навіть прямий SQL-запит
+-- не може створити замовлення не в початковому стані чи виконати заборонений перехід.
+CREATE TRIGGER IF NOT EXISTS trg_orders_initial_status
+BEFORE INSERT ON orders
+WHEN NEW.status <> 'ACCEPTED'
+BEGIN
+    SELECT RAISE(ABORT, 'Нове замовлення має починатися зі стану ACCEPTED');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_orders_status_transition
+BEFORE UPDATE OF status ON orders
+WHEN NEW.status <> OLD.status
+ AND OLD.status || '>' || NEW.status NOT IN (
+        'ACCEPTED>IN_PROGRESS', 'ACCEPTED>CANCELLED', 'IN_PROGRESS>READY', 'READY>ISSUED')
+BEGIN
+    SELECT RAISE(ABORT, 'Недопустимий перехід статусу замовлення');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_orders_issued_date
+BEFORE UPDATE OF status ON orders
+WHEN NEW.status = 'ISSUED' AND NEW.issued_at IS NULL
+BEGIN
+    SELECT RAISE(ABORT, 'Для стану ISSUED потрібна дата видачі');
+END;
+
 CREATE INDEX IF NOT EXISTS idx_orders_client ON orders (client_id);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status);
 CREATE INDEX IF NOT EXISTS idx_items_order   ON order_items (order_id);

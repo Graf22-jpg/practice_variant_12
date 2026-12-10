@@ -35,6 +35,21 @@ class BusinessRuleError(Exception):
     """Дія порушує бізнес-правило (BR-07 – BR-13)."""
 
 
+class InvalidTransitionError(BusinessRuleError):
+    """Спроба перевести замовлення в стан, не дозволений діаграмою станів (BR-08)."""
+
+    def __init__(self, current: OrderStatus, target: OrderStatus) -> None:
+        self.current, self.target = current, target
+        if current.is_final:
+            reason = f"стан «{current.label}» кінцевий, змінювати його не можна"
+        else:
+            allowed = ", ".join(f"«{s.label}»" for s in current.allowed_next())
+            reason = f"зі стану «{current.label}» можна перейти лише в {allowed}"
+        super().__init__(
+            f"Недопустимий перехід статусу: {current.label} → {target.label} ({reason})."
+        )
+
+
 def money(value: Decimal) -> Decimal:
     """Округлення до копійок."""
     return value.quantize(MONEY_STEP, rounding=ROUND_HALF_UP)
@@ -81,14 +96,33 @@ class OrderStatus(Enum):
         """Замовлення ще не закрите (BR-10)."""
         return self in (OrderStatus.ACCEPTED, OrderStatus.IN_PROGRESS, OrderStatus.READY)
 
+    @property
+    def is_final(self) -> bool:
+        """Кінцевий стан: виходів із нього немає (docs/states.md)."""
+        return not ALLOWED_TRANSITIONS[self]
 
-# BR-08: допустимі переходи статусів
+    def allowed_next(self) -> list[OrderStatus]:
+        return [s for s in OrderStatus if s in ALLOWED_TRANSITIONS[self]]
+
+
+# Машина станів замовлення (BR-08, docs/states.md, docs/state-diagram.png).
+# Початковий стан — ACCEPTED; кінцеві — ISSUED і CANCELLED.
+INITIAL_STATUS = OrderStatus.ACCEPTED
+
 ALLOWED_TRANSITIONS: dict[OrderStatus, set[OrderStatus]] = {
     OrderStatus.ACCEPTED: {OrderStatus.IN_PROGRESS, OrderStatus.CANCELLED},
     OrderStatus.IN_PROGRESS: {OrderStatus.READY},
     OrderStatus.READY: {OrderStatus.ISSUED},
     OrderStatus.ISSUED: set(),
     OrderStatus.CANCELLED: set(),
+}
+
+# Подія (дія користувача), яка викликає кожен дозволений перехід
+TRANSITION_EVENTS: dict[tuple[OrderStatus, OrderStatus], str] = {
+    (OrderStatus.ACCEPTED, OrderStatus.IN_PROGRESS): "Передати в роботу",
+    (OrderStatus.ACCEPTED, OrderStatus.CANCELLED): "Скасувати",
+    (OrderStatus.IN_PROGRESS, OrderStatus.READY): "Позначити готовим",
+    (OrderStatus.READY, OrderStatus.ISSUED): "Видати клієнту",
 }
 
 
@@ -339,7 +373,7 @@ class Order:
 
     def __init__(self, client: Client, is_urgent: bool = False,
                  accepted_at: date | None = None, number: int | None = None,
-                 status: OrderStatus = OrderStatus.ACCEPTED) -> None:
+                 status: OrderStatus = INITIAL_STATUS) -> None:
         if not isinstance(client, Client):
             raise ValidationError("Замовлення можна створити лише для клієнта з бази.")
         self.number = number
@@ -427,10 +461,9 @@ class Order:
         return new_status in ALLOWED_TRANSITIONS[self.status]
 
     def change_status(self, new_status: OrderStatus) -> None:
+        """Єдине місце в моделі, де змінюється стан замовлення."""
         if not self.can_change_to(new_status):
-            raise BusinessRuleError(
-                f"Недопустимий перехід статусу: {self.status.label} → {new_status.label}."  # E-12
-            )
+            raise InvalidTransitionError(self.status, new_status)               # E-12
         self.status = new_status
 
     def cancel(self) -> None:

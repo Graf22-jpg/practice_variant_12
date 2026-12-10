@@ -1,0 +1,45 @@
+digraph OrderStateMachine {
+  graph [fontname="Arial", fontsize=15, rankdir=LR, nodesep=0.9, ranksep=1.1, pad=0.5, forcelabels=true,
+         label="UML State Machine Diagram: стани замовлення (Order.status), варіант 12\n ", labelloc=t];
+  node  [fontname="Arial", fontsize=12];
+  edge  [fontname="Arial", fontsize=10, color="#333333"];
+
+  start [shape=circle, style=filled, fillcolor=black, width=0.28, label="", fixedsize=true];
+  end   [shape=doublecircle, style=filled, fillcolor=black, width=0.22, label="", fixedsize=true];
+
+  ACCEPTED [shape=plain, label=<
+    <table border="1" cellborder="0" cellspacing="0" cellpadding="6" style="rounded" bgcolor="#dbe8ff">
+      <tr><td><b>Прийнято</b><br/><font point-size="10">ACCEPTED</font></td></tr>
+      <tr><td align="left" balign="left"><font point-size="10">змінити склад / перерахувати<br/>суму й дату готовності</font></td></tr>
+    </table>>];
+  IN_PROGRESS [shape=plain, label=<
+    <table border="1" cellborder="0" cellspacing="0" cellpadding="6" style="rounded" bgcolor="#fff2cc">
+      <tr><td><b>В роботі</b><br/><font point-size="10">IN_PROGRESS</font></td></tr>
+      <tr><td align="left" balign="left"><font point-size="10">речі обробляються,<br/>склад змінювати не можна</font></td></tr>
+    </table>>];
+  READY [shape=plain, label=<
+    <table border="1" cellborder="0" cellspacing="0" cellpadding="6" style="rounded" bgcolor="#e2f0d9">
+      <tr><td><b>Готово</b><br/><font point-size="10">READY</font></td></tr>
+      <tr><td align="left" balign="left"><font point-size="10">речі чекають<br/>на клієнта</font></td></tr>
+    </table>>];
+  ISSUED [shape=plain, label=<
+    <table border="1" cellborder="0" cellspacing="0" cellpadding="6" style="rounded" bgcolor="#eeeeee">
+      <tr><td><b>Видано</b><br/><font point-size="10">ISSUED</font></td></tr>
+      <tr><td align="left" balign="left"><font point-size="10">кінцевий стан</font></td></tr>
+    </table>>];
+  CANCELLED [shape=plain, label=<
+    <table border="1" cellborder="0" cellspacing="0" cellpadding="6" style="rounded" bgcolor="#f8d7da">
+      <tr><td><b>Скасовано</b><br/><font point-size="10">CANCELLED</font></td></tr>
+      <tr><td align="left" balign="left"><font point-size="10">кінцевий стан</font></td></tr>
+    </table>>];
+
+  start -> ACCEPTED [label="оформити замовлення\n[≥1 річ, усі послуги активні]\n/ INSERT orders, історія"];
+  ACCEPTED -> IN_PROGRESS [label="передати в роботу\n/ UPDATE status, історія"];
+  IN_PROGRESS -> READY [label="позначити готовим\n/ UPDATE status, історія"];
+  READY -> ISSUED [label="видати клієнту\n[оплату підтверджено]\n/ issued_at, INSERT payments,\nісторія"];
+  ACCEPTED -> CANCELLED [xlabel="скасувати [підтверджено]   \n/ UPDATE status,          \nісторія з причиною       "];
+  ISSUED -> end;
+  CANCELLED -> end;
+
+  { rank=same; ACCEPTED; CANCELLED; }
+}

@@ -94,6 +94,7 @@ practice_variant_12/
 - [CRUD-операції](docs/crud.md)
 - [Основний бізнес-процес](docs/business-process.md)
 - [Перевірка завершення бізнес-процесу](docs/business-check.md)
+- [Стани замовлення](docs/states.md) та [UML State Machine Diagram](docs/state-diagram.png)
 - [SQL-схема бази даних](docs/schema.sql) (таблиці створюються програмно в `database.py`)
 - [Структура даних (класи, таблиці, ключі)](docs/data-model.md) та [діаграми класів і ER](docs/class-diagram.png)
 - [UML Use Case Diagram](docs/use-case.png) та [сценарії використання](docs/scenarios.md)

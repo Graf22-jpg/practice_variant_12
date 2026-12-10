@@ -14,6 +14,7 @@ from functools import wraps
 from database import Database, DatabaseError
 from models import (
     REGULAR_DISCOUNT,
+    TRANSITION_EVENTS,
     URGENT_MARKUP,
     BusinessRuleError,
     Client,
@@ -565,7 +566,8 @@ class ConsoleApp:
             return
         print("Можливі переходи:")
         for i, status in enumerate(options, start=1):
-            print(f"   {i}. {order.status.label} → {status.label}")
+            event = TRANSITION_EVENTS[(order.status, status)]
+            print(f"   {i}. {event} ({order.status.label} → {status.label})")
 
         def to_status(raw: str) -> OrderStatus:
             if raw.isdigit() and 1 <= int(raw) <= len(options):

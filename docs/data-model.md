@@ -154,13 +154,21 @@
 
 У SQLite зовнішні ключі вмикаються командою `PRAGMA foreign_keys = ON;`, яку виконує `database.py` при кожному з'єднанні.
 
+## 5.1. Тригери
+
+| Тригер | Подія | Що забороняє |
+|---|---|---|
+| `trg_orders_initial_status` | BEFORE INSERT ON orders | Створення замовлення не в стані ACCEPTED |
+| `trg_orders_status_transition` | BEFORE UPDATE OF status ON orders | Будь-який перехід, крім 4 дозволених (див. [states.md](states.md)) |
+| `trg_orders_issued_date` | BEFORE UPDATE OF status ON orders | Стан ISSUED без дати видачі |
+
 ## 6. Відповідність бізнес-правилам
 
 | Правило | Як реалізовано в структурі даних |
 |---|---|
 | BR-01 | UNIQUE на `clients.phone`; формат перевіряється в коді |
 | BR-02 | UNIQUE на `services.name`; CHECK на `base_price` і `duration_days` |
-| BR-08 | CHECK на `orders.status`; допустимі переходи перевіряються в `services.py` |
+| BR-08 | CHECK на `orders.status`; допустимі переходи перевіряються в `models.py` і тригером `trg_orders_status_transition` |
 | BR-10 | Видалення клієнта перевіряється в коді за статусами замовлень |
 | BR-11 | Ціна фіксується в `price_snapshot`; `is_active` замість видалення послуги |
 
