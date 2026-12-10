@@ -85,15 +85,17 @@ python -m unittest discover tests
 
 ```
 practice_variant_12/
-├── main.py          # запуск програми та консольне меню
+├── main.py          # запуск програми, меню та екрани хімчистки
+├── console.py       # універсальне введення/виведення, таблиці, меню
 ├── models.py        # класи предметної області
 ├── pricing.py       # патерн Strategy: тарифи та знижки
-├── services.py      # бізнес-логіка
+├── services.py      # сценарії роботи та SQL-запити
 ├── database.py      # робота з SQLite
 ├── demo_data.py     # демонстраційні дані
 ├── README.md
 ├── docs/            # вимоги, UML-діаграми, тестова документація
-└── tests/           # автоматизовані тести (unittest)
+├── tests/           # автоматизовані тести: модульні, архітектурні, інтеграційні
+└── tools/           # генерація UML Class Diagram з коду
 ```
 
 ## Документація
@@ -106,6 +108,7 @@ practice_variant_12/
 - [Валідація та обробка помилок](docs/validation.md)
 - [Пошук, фільтрація та сортування](docs/search-check.md)
 - [Патерн проєктування Strategy](docs/design-pattern.md)
+- [Рефакторинг та інтеграційна перевірка](docs/integration-check.md)
 - [Стани замовлення](docs/states.md) та [UML State Machine Diagram](docs/state-diagram.png)
 - [SQL-схема бази даних](docs/schema.sql) (таблиці створюються програмно в `database.py`)
 - [Структура даних (класи, таблиці, ключі)](docs/data-model.md) та [діаграми класів і ER](docs/class-diagram.png)

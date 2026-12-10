@@ -8,12 +8,25 @@ models.py і services.py, роботу з SQLite — database.py.
 from __future__ import annotations
 
 import argparse
-import re
-from collections.abc import Callable
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
-from functools import wraps
 
+from console import (
+    Cancelled,
+    action,
+    ask,
+    ask_int,
+    ask_optional,
+    ask_sort,
+    ask_yes_no,
+    fmt_date,
+    parse_choice,
+    parse_number,
+    parse_date,
+    pause,
+    print_table,
+    run_menu,
+)
 from database import Database, DatabaseError
 from models import (
     TRANSITION_EVENTS,
@@ -49,132 +62,21 @@ from services import (
 APP_NAME = "Система управління послугами хімчистки"
 VARIANT = 12
 
-CANCEL_WORD = "0"
-MAX_ID_DIGITS = 9            # ID та номери: до 999 999 999 (захист від переповнення INTEGER у SQLite)
-_NUMBER = re.compile(r"[0-9]+")
 
-# Пункт меню: (клавіша, назва, обробник)
-MenuItem = tuple[str, str, Callable[[], None]]
-
-
-class Cancelled(Exception):
-    """Користувач перервав введення (ввів «0»)."""
-
-
-# ---------- Введення ----------
-
-def pause() -> None:
-    input("\nНатисніть Enter, щоб продовжити...")
-
-
-def ask(prompt: str, convert: Callable[[str], object] = str, allow_empty: bool = False):
-    """Запитує значення, доки convert не прийме його. «0» — скасувати.
-
-    convert перевіряє значення й кидає ValidationError з поясненням (E-02 – E-05).
-    """
-    while True:
-        raw = input(f"{prompt}: ").strip()
-        if raw == CANCEL_WORD:
-            raise Cancelled
-        if not raw and not allow_empty:
-            print("  Значення не може бути порожнім.")
-            continue
-        try:
-            return convert(raw)
-        except ValidationError as error:
-            print(f"  {error}")
-
-
-def ask_optional(prompt: str, convert: Callable[[str], object] = str,
-                 hint: str = "Enter — без змін"):
-    """Як ask(), але порожній рядок (Enter) повертає None («без змін» / «пропустити»)."""
-    while True:
-        raw = input(f"{prompt} [{hint}]: ").strip()
-        if raw == CANCEL_WORD:
-            raise Cancelled
-        if not raw:
-            return None
-        try:
-            return convert(raw)
-        except ValidationError as error:
-            print(f"  {error}")
-
-
-def parse_number(raw: str) -> int:
-    """Ціле невід'ємне число лише з цифр 0–9, не довше MAX_ID_DIGITS знаків.
-
-    str.isdigit() тут не підходить: він вважає цифрами «²», «٣» тощо,
-    на яких int() аварійно завершується.
-    """
-    raw = raw.strip()
-    if not _NUMBER.fullmatch(raw):
-        raise ValidationError("Введіть ціле додатне число (лише цифри 0–9).")
-    if len(raw) > MAX_ID_DIGITS:
-        raise ValidationError(f"Число завелике: не більше {MAX_ID_DIGITS} цифр.")
-    return int(raw)
-
-
-def parse_choice(raw: str, count: int) -> int:
-    """Номер варіанта зі списку від 1 до count. Повертає індекс (з 0)."""
-    try:
-        number = parse_number(raw)
-    except ValidationError:
-        number = 0
-    if not 1 <= number <= count:
-        raise ValidationError(f"Оберіть номер від 1 до {count}.")
-    return number - 1
-
-
-def ask_int(prompt: str) -> int:
-    return ask(prompt, parse_number)
-
-
-def ask_yes_no(prompt: str) -> bool:
-    """Підтвердження «так/ні». Інші відповіді — повторний запит (E-18)."""
-    while True:
-        answer = input(f"{prompt} (так/ні): ").strip().casefold()
-        if answer in ("так", "т", "yes", "y"):
-            return True
-        if answer in ("ні", "н", "no", "n"):
-            return False
-        print("  Введіть «так» або «ні».")
-
-
-def parse_date(raw: str) -> date:
-    """Дата у форматі дд.мм.рррр."""
-    try:
-        return datetime.strptime(raw.strip(), "%d.%m.%Y").date()
-    except ValueError:
-        raise ValidationError("Дата: формат дд.мм.рррр, наприклад 05.12.2026.") from None
-
-
-def ask_sort(fields: dict[str, tuple[str, str]], default: str) -> tuple[str, bool]:
-    """Вибір поля й напрямку сортування. Enter — сортування за замовчуванням."""
-    keys = list(fields)
-    print("Сортування:")
-    for i, key in enumerate(keys, start=1):
-        print(f"   {i}. {fields[key][0]}")
-    choice = ask_optional("Поле (номер)", lambda raw: keys[parse_choice(raw, len(keys))],
-                          hint=f"Enter — {fields[default][0]}")
-    sort_by = choice or default
-    descending = ask_optional("Напрямок: 1 — за зростанням, 2 — за спаданням",
-                              lambda raw: parse_choice(raw, 2) == 1,
-                              hint="Enter — за зростанням") or False
-    return sort_by, descending
-
+# ---------- Предметні запити та екрани ----------
 
 def ask_statuses() -> list[OrderStatus]:
     statuses = list(OrderStatus)
-    for i, st in enumerate(statuses, start=1):
-        print(f"   {i}. {st.label}")
+    for i, status in enumerate(statuses, start=1):
+        print(f"   {i}. {status.label}")
 
     def to_statuses(raw: str) -> list[OrderStatus]:
         parts = [p for p in raw.replace(";", ",").split(",") if p.strip()]
         chosen = []
         for part in parts:
-            st = statuses[parse_choice(part, len(statuses))]
-            if st not in chosen:
-                chosen.append(st)
+            status = statuses[parse_choice(part, len(statuses))]
+            if status not in chosen:
+                chosen.append(status)
         if not chosen:
             raise ValidationError("Оберіть хоча б один статус.")
         return chosen
@@ -183,32 +85,32 @@ def ask_statuses() -> list[OrderStatus]:
 
 # ---------- Виведення ----------
 
-def print_table(headers: list[str], rows: list[list[object]]) -> None:
-    cells = [[str(v) for v in row] for row in rows]
-    widths = [max(len(h), *(len(r[i]) for r in cells)) for i, h in enumerate(headers)]
-    line = "-+-".join("-" * w for w in widths)
-    print(" | ".join(h.ljust(w) for h, w in zip(headers, widths)))
-    print(line)
-    for row in cells:
-        print(" | ".join(v.ljust(w) for v, w in zip(row, widths)))
+
+def print_orders_table(rows: list[tuple[Order, int]], extra_header: str | None = None,
+                       extra_values: list[object] | None = None) -> None:
+    """Єдина таблиця замовлень для списку, пошуку й прострочених.
+
+    rows — пари (замовлення, кількість речей); extra_* — необов'язковий
+    додатковий стовпчик (наприклад, дні прострочення).
+    """
+    headers = ["№", "Прийнято", "Клієнт", "Телефон", "Речей", "Статус", "Сума, грн", "Готовність"]
+    table = [[o.number, fmt_date(o.accepted_at), o.client.full_name, o.client.phone, items,
+              o.status.label + (" (терм.)" if o.is_urgent else ""), o.total_price,
+              fmt_date(o.ready_date)] for o, items in rows]
+    if extra_header:
+        headers.append(extra_header)
+        for row, value in zip(table, extra_values or []):
+            row.append(value)
+    print_table(headers, table)
 
 
-def fmt_date(value) -> str:
-    return value.strftime("%d.%m.%Y") if value else "—"
-
-
-def print_order_results(results, description: str) -> None:
-    """Таблиця результатів пошуку замовлень або повідомлення, що збігів немає."""
+def print_order_results(results: list[tuple[Order, int]], description: str) -> None:
+    """Результати пошуку замовлень або повідомлення, що збігів немає."""
     print(f"Умови: {description}\n")
     if not results:
         print("Замовлень за заданими умовами не знайдено.")
         return
-    print_table(
-        ["№", "Прийнято", "Клієнт", "Телефон", "Речей", "Статус", "Сума, грн", "Готовність"],
-        [[o.number, fmt_date(o.accepted_at), o.client.full_name, o.client.phone, items,
-          o.status.label + (" (терм.)" if o.is_urgent else ""), o.total_price,
-          fmt_date(o.ready_date)] for o, items in results],
-    )
+    print_orders_table(results)
     print(f"\nЗнайдено замовлень: {len(results)}")
 
 
@@ -254,14 +156,14 @@ def print_client_card(client) -> None:
 
 def print_totals(order: Order) -> None:
     """Підсумки замовлення. Назви й умови тарифу та знижки беруться зі стратегій."""
-    bd = order.price_breakdown()
-    print(f"  {'Сума за речі:':<18}{bd.items_sum} грн")
-    if bd.markup:
-        note = bd.tariff.note()
-        print(f"  {'Надбавка:':<18}+{bd.markup} грн ({bd.tariff.label.lower()}"
+    breakdown = order.price_breakdown()
+    print(f"  {'Сума за речі:':<18}{breakdown.items_sum} грн")
+    if breakdown.markup:
+        note = breakdown.tariff.note()
+        print(f"  {'Надбавка:':<18}+{breakdown.markup} грн ({breakdown.tariff.label.lower()}"
               + (f", {note})" if note else ")"))
-    if bd.discount:
-        print(f"  {'Знижка:':<18}-{bd.discount} грн ({bd.discount_policy.label.lower()})")
+    if breakdown.discount:
+        print(f"  {'Знижка:':<18}-{breakdown.discount} грн ({breakdown.discount_policy.label.lower()})")
     final_label = {
         OrderStatus.ISSUED: "СПЛАЧЕНО:",
         OrderStatus.CANCELLED: "Сума (скасовано):",
@@ -270,54 +172,6 @@ def print_totals(order: Order) -> None:
 
 
 # ---------- Меню ----------
-
-def action(handler: Callable[..., None]) -> Callable[..., None]:
-    """Обгортка пункту меню: обробка помилок і пауза після виконання."""
-    @wraps(handler)
-    def wrapper(*args, **kwargs) -> None:
-        try:
-            handler(*args, **kwargs)
-        except Cancelled:
-            print("Дію скасовано.")
-        except (ValidationError, BusinessRuleError) as error:
-            print(f"Помилка: {error}")
-        except DatabaseError as error:          # E-19: без аварійного завершення
-            print(error)
-            print("Зміни не збережено (транзакцію відкочено).")
-        except (KeyboardInterrupt, EOFError):
-            raise                               # обробляються в main(): коректний вихід
-        except Exception as error:              # захист від непередбачених помилок
-            print(f"Непередбачена помилка: {type(error).__name__}: {error}")
-            print("Операцію перервано, дані не змінено. Програма продовжує роботу.")
-        pause()
-    return wrapper
-
-
-def run_menu(title: str, items: list[MenuItem], exit_label: str) -> None:
-    """Показує меню, поки користувач не обере пункт «0» (E-01)."""
-    handlers = {key: handler for key, _, handler in items}
-
-    while True:
-        print()
-        print("=" * 50)
-        print(f" {title}")
-        print("=" * 50)
-        for key, label, _ in items:
-            print(f" {key}. {label}")
-        print(f" 0. {exit_label}")
-        print("-" * 50)
-
-        choice = input("Оберіть пункт меню: ").strip()
-
-        if choice == "0":
-            return
-        if choice not in handlers:
-            print("Невірний вибір, спробуйте ще раз.")
-            continue
-
-        print()
-        handlers[choice]()
-
 
 class ConsoleApp:
     """Консольний інтерфейс поверх DryCleaningService."""
@@ -781,11 +635,8 @@ class ConsoleApp:
         if not overdue:
             print("Прострочених замовлень немає.")
             return
-        print_table(
-            ["№", "Клієнт", "Телефон", "Статус", "Готовність", "Прострочено, дн."],
-            [[o.number, o.client.full_name, o.client.phone, o.status.label,
-              fmt_date(o.ready_date), days] for o, days in overdue],
-        )
+        print_orders_table([(o, items) for o, items, _ in overdue],
+                           "Прострочено, дн.", [days for _, _, days in overdue])
         print(f"\nУсього прострочених: {len(overdue)}")
 
     # ---------- Перегляд замовлень ----------
@@ -796,12 +647,7 @@ class ConsoleApp:
         if not orders:
             print("Список замовлень порожній.")
             return
-        print_table(
-            ["№", "Прийнято", "Клієнт", "Телефон", "Статус", "Сума, грн", "Готовність"],
-            [[o.number, fmt_date(o.accepted_at), o.client.full_name, o.client.phone,
-              o.status.label + (" (терм.)" if o.is_urgent else ""), o.total_price,
-              fmt_date(o.ready_date)] for o in orders],
-        )
+        print_orders_table(orders)
         print(f"\nУсього замовлень: {len(orders)}")
 
     @action
@@ -816,12 +662,12 @@ class ConsoleApp:
                   f"{payment['paid_at'].replace('T', ' ')}")
         print_status_history(self.app.get_status_history(number))
 
-    def _run_order_search(self, flt: OrderFilter, ask_order: bool = True) -> None:
+    def _run_order_search(self, criteria: OrderFilter, ask_order: bool = True) -> None:
         if ask_order:
-            flt.sort_by, flt.descending = ask_sort(ORDER_SORT_FIELDS, flt.sort_by)
-        results = self.app.search_orders(flt)
+            criteria.sort_by, criteria.descending = ask_sort(ORDER_SORT_FIELDS, criteria.sort_by)
+        results = self.app.search_orders(criteria)
         print()
-        print_order_results(results, flt.describe())
+        print_order_results(results, criteria.describe())
 
     @action
     def filter_by_status(self) -> None:
@@ -846,22 +692,22 @@ class ConsoleApp:
     @action
     def advanced_search(self) -> None:
         print("Розширений пошук: заповніть потрібні умови, Enter — без обмеження (0 — скасувати)")
-        flt = OrderFilter()
-        flt.client_text = ask("Клієнт (частина ПІБ або телефону)", allow_empty=True)
-        flt.item_text = ask("Річ (тип, колір, дефекти)", allow_empty=True)
+        criteria = OrderFilter()
+        criteria.client_text = ask("Клієнт (частина ПІБ або телефону)", allow_empty=True)
+        criteria.item_text = ask("Річ (тип, колір, дефекти)", allow_empty=True)
         if ask_yes_no("Обмежити за статусом?"):
-            flt.statuses = ask_statuses()
-        flt.date_from = ask_optional("Прийнято від (дд.мм.рррр)", parse_date, hint="Enter — без обмеження")
+            criteria.statuses = ask_statuses()
+        criteria.date_from = ask_optional("Прийнято від (дд.мм.рррр)", parse_date, hint="Enter — без обмеження")
 
         def date_to(raw: str) -> date:
             value = parse_date(raw)
-            if flt.date_from and value < flt.date_from:
+            if criteria.date_from and value < criteria.date_from:
                 raise ValidationError("Кінцева дата не може бути ранішою за початкову.")
             return value
-        flt.date_to = ask_optional("Прийнято до (дд.мм.рррр)", date_to, hint="Enter — без обмеження")
-        flt.urgent_only = ask_yes_no("Лише термінові?")
-        flt.overdue_only = ask_yes_no("Лише прострочені?")
-        self._run_order_search(flt)
+        criteria.date_to = ask_optional("Прийнято до (дд.мм.рррр)", date_to, hint="Enter — без обмеження")
+        criteria.urgent_only = ask_yes_no("Лише термінові?")
+        criteria.overdue_only = ask_yes_no("Лише прострочені?")
+        self._run_order_search(criteria)
 
     def orders_view_menu(self) -> None:
         run_menu("Перегляд і пошук замовлень", [

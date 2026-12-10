@@ -2,7 +2,7 @@
 
 **Проєкт:** Система управління послугами хімчистки (варіант 12)
 **Рівень складності:** I (високий, 10–12 балів)
-**Код:** `models.py` (функції `validate_*`, `normalize_phone`), `main.py` (`ask`, `parse_number`, `parse_choice`, `action`), `database.py` (`translate_error`, транзакції, тригери), `tests/test_validation.py`
+**Код:** `models.py` (функції `validate_*`, `normalize_phone`), `console.py` (`ask`, `parse_number`, `parse_choice`, `action`; до дня 15 — у `main.py`), `database.py` (`translate_error`, транзакції, тригери), `tests/test_validation.py`
 
 ## 1. Принципи
 
@@ -45,7 +45,7 @@
 | 3 | Значення поза діапазоном | Ціна 0, −10, 100 001; тривалість 31; матеріал 4 | `validate_price`, `validate_duration`, `parse_choice` |
 | 4 | Формат | Телефон `12345`, ПІБ `Іван123`, ціна `10.555` | `normalize_phone`, `validate_full_name`, `validate_price` |
 | 5 | Довжина тексту | Назва 120 символів, дефекти 301, причина 201 | `validate_service_name`, `validate_defects`, `optional_text` |
-| 6 | Неправильний пункт меню | `abc`, порожньо, `99`, `-1`, `1.5` | `run_menu()` |
+| 6 | Неправильний пункт меню | `abc`, порожньо, `99`, `-1`, `1.5` | `run_menu()` (`console.py`) |
 | 7 | Неіснуючий ID | Клієнт #42, замовлення №55, послуга #77 | `NotFoundError` у `services.py` |
 | 8 | Унікальність (у коді) | Зайнятий телефон, назва `ХІМЧИСТКА` при наявній `Хімчистка` | `services.py`, порівняння без урахування регістру також для кирилиці |
 | 9 | Недопустима бізнес-операція | Видалення клієнта з активними замовленнями, видача неготового, повторна видача, заборонений перехід статусу | `BusinessRuleError`, `InvalidTransitionError` |

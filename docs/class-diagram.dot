@@ -1,72 +1,81 @@
 digraph ClassDiagram {
-  graph [fontname="Arial", fontsize=14, rankdir=TB, nodesep=0.7, ranksep=0.9, pad=0.4,
-         label="UML Class Diagram: Система управління послугами хімчистки (варіант 12)", labelloc=t];
-  node  [shape=plaintext, fontname="Arial", fontsize=11];
-  edge  [fontname="Arial", fontsize=10, color="#333333"];
+  graph [fontname="Arial", fontsize=16, rankdir=TB, nodesep=0.45, ranksep=0.7, pad=0.4, compound=true, newrank=true,
+         label="UML Class Diagram (фактична реалізація після рефакторингу): Система управління послугами хімчистки, варіант 12\n ", labelloc=t];
+  node [shape=plaintext, fontname="Arial", fontsize=10];
+  edge [fontname="Arial", fontsize=9, color="#333333"];
+  subgraph cluster_main { label="main.py / console.py — інтерфейс"; style="rounded,dashed"; fontname="Arial"; fontsize=12; color="#888888";
+    ConsoleApp [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#dbe8ff"><b>ConsoleApp</b></td></tr><tr><td align="left" balign="left">+app: DryCleaningService<br align="left"/></td></tr><tr><td align="left" balign="left">+run()<br align="left"/>+clients_menu(), price_list_menu(), orders_view_menu()<br align="left"/>+create_order(), edit_order(), change_status()<br align="left"/>+cancel_order(), issue_order(), list_overdue()<br align="left"/>+search_clients(), search_services(), advanced_search()<br align="left"/></td></tr></table>>];
 
-  Client [label=<
-    <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
-      <tr><td bgcolor="#dbe8ff"><b>Client</b></td></tr>
-      <tr><td align="left" balign="left">+id: int<br align="left"/>+full_name: str<br align="left"/>+phone: str<br align="left"/>+registered_at: date<br align="left"/>+orders: list[Order]<br align="left"/></td></tr>
-      <tr><td align="left" balign="left">+update(full_name, phone)<br align="left"/>+add_order(order: Order)<br align="left"/>+active_orders(): list[Order]<br align="left"/>+has_active_orders(): bool<br align="left"/>+issued_orders_count(): int<br align="left"/>+is_regular(): bool<br align="left"/>+__str__(): str<br align="left"/></td></tr>
-    </table>>];
+    Console [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#f2f2f2"><i>&lt;&lt;module&gt;&gt;</i><br/><b>console.py</b></td></tr><tr><td align="left" balign="left">+ask(prompt, convert, allow_empty)<br align="left"/>+ask_optional(prompt, convert, hint)<br align="left"/>+ask_int(prompt), ask_yes_no(prompt), ask_sort(...)<br align="left"/>+parse_number(raw), parse_choice(raw, count), parse_date(raw)<br align="left"/>+print_table(headers, rows), fmt_date(value)<br align="left"/>+action(handler)  «decorator»<br align="left"/>+run_menu(title, items, exit_label)<br align="left"/></td></tr></table>>];
 
-  Order [label=<
-    <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
-      <tr><td bgcolor="#dbe8ff"><b>Order</b></td></tr>
-      <tr><td align="left" balign="left">+number: int<br align="left"/>+client: Client<br align="left"/>+accepted_at: date<br align="left"/>+ready_date: date<br align="left"/>+tariff: Tariff<br align="left"/>+discount_policy: DiscountPolicy<br align="left"/>/is_urgent: bool<br align="left"/>+status: OrderStatus<br align="left"/>+discount: Decimal<br align="left"/>+total_price: Decimal<br align="left"/>+issued_at: date<br align="left"/>+items: list[OrderItem]<br align="left"/></td></tr>
-      <tr><td align="left" balign="left">+is_editable(): bool<br align="left"/>+add_item(item: OrderItem)<br align="left"/>+remove_item(item: OrderItem)<br align="left"/>+set_tariff(tariff: Tariff)<br align="left"/>+set_urgent(is_urgent: bool)<br align="left"/>+validate()<br align="left"/>+calculate_total(): Decimal<br align="left"/>+calculate_ready_date(): date<br align="left"/>+recalculate()<br align="left"/>+price_breakdown(): PriceBreakdown<br align="left"/>+can_change_to(status): bool<br align="left"/>+change_status(new_status: OrderStatus)<br align="left"/>+cancel()<br align="left"/>+issue(payment_confirmed: bool, issued_at: date): bool<br align="left"/>+is_overdue(today: date): bool<br align="left"/>+__str__(): str<br align="left"/></td></tr>
-    </table>>];
+  }
+  subgraph cluster_services { label="services.py — сценарії та SQL-запити"; style="rounded,dashed"; fontname="Arial"; fontsize=12; color="#888888";
+    DryCleaningService [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#e8e0f5"><b>DryCleaningService</b></td></tr><tr><td align="left" balign="left">+db: Database<br align="left"/></td></tr><tr><td align="left" balign="left">+register_client(full_name, phone): Client<br align="left"/>+list_clients(): list[Client]<br align="left"/>+get_client(client_id): Client<br align="left"/>+update_client(client_id, full_name, phone): Client<br align="left"/>+check_client_deletable(client_id): Client<br align="left"/>+delete_client(client_id): int<br align="left"/>+search_clients(text, sort_by, descending): list[Client]<br align="left"/>+find_client_by_phone(phone): Client | None<br align="left"/>+list_services(only_active): list[Service]<br align="left"/>+search_services(text, active, sort_by, descending): list[Service]<br align="left"/>+get_service(service_id): Service<br align="left"/>+add_service(name, base_price, duration_days): Service<br align="left"/>+update_service(service_id, name, base_price, duration_days): Service<br align="left"/>+set_service_active(service_id, active): Service<br align="left"/>+service_usage_count(service_id): int<br align="left"/>+check_service_deletable(service_id): Service<br align="left"/>+delete_service(service_id): Service<br align="left"/>+new_order(client, is_urgent): Order<br align="left"/>+save_order(order): int<br align="left"/>+next_statuses(order): list[OrderStatus]<br align="left"/>+change_order_status(number, new_status): Order<br align="left"/>+cancel_order(number, reason): Order<br align="left"/>+issue_order(number, method): tuple[Order, bool]<br align="left"/>+get_payment(number): sqlite3.Row | None<br align="left"/>+list_overdue_orders(today): list[tuple[Order, int, int]]<br align="left"/>+get_status_history(number): list[sqlite3.Row]<br align="left"/>+add_item_to_order(number, item): Order<br align="left"/>+remove_item_from_order(number, item_id): Order<br align="left"/>+set_order_urgent(number, is_urgent): Order<br align="left"/>+search_orders(criteria, today): list[tuple[Order, int]]<br align="left"/>+list_orders(): list[tuple[Order, int]]<br align="left"/>+get_order(number): Order<br align="left"/></td></tr></table>>];
 
-  OrderItem [label=<
-    <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
-      <tr><td bgcolor="#dbe8ff"><b>OrderItem</b></td></tr>
-      <tr><td align="left" balign="left">+id: int<br align="left"/>+item_type: str<br align="left"/>+material: Material<br align="left"/>+color: str<br align="left"/>+defects: str<br align="left"/>+price: Decimal<br align="left"/>+services: dict[Service, Decimal]<br align="left"/></td></tr>
-      <tr><td align="left" balign="left">+add_service(service: Service, price: Decimal)<br align="left"/>+remove_service(service: Service)<br align="left"/>+has_service(service: Service): bool<br align="left"/>+max_duration(): int<br align="left"/>+calculate_price(): Decimal<br align="left"/>+__str__(): str<br align="left"/></td></tr>
-    </table>>];
+    OrderFilter [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#e8e0f5"><i>&lt;&lt;dataclass&gt;&gt;</i><br/><b>OrderFilter</b></td></tr><tr><td align="left" balign="left">+number<br align="left"/>+client_text<br align="left"/>+item_text<br align="left"/>+statuses<br align="left"/>+date_from<br align="left"/>+date_to<br align="left"/>+urgent_only<br align="left"/>+overdue_only<br align="left"/>+sort_by<br align="left"/>+descending<br align="left"/></td></tr><tr><td align="left" balign="left">+describe(): str<br align="left"/></td></tr></table>>];
 
-  Service [label=<
-    <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
-      <tr><td bgcolor="#dbe8ff"><b>Service</b></td></tr>
-      <tr><td align="left" balign="left">+id: int<br align="left"/>+name: str<br align="left"/>+base_price: Decimal<br align="left"/>+duration_days: int<br align="left"/>+is_active: bool<br align="left"/></td></tr>
-      <tr><td align="left" balign="left">+update(name, base_price, duration_days)<br align="left"/>+activate()<br align="left"/>+deactivate()<br align="left"/>+is_available(): bool<br align="left"/>+__str__(): str<br align="left"/></td></tr>
-    </table>>];
+    NotFoundError [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#f8d7da"><i>&lt;&lt;exception&gt;&gt;</i><br/><b>NotFoundError</b></td></tr></table>>];
 
-  OrderStatus [label=<
-    <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
-      <tr><td bgcolor="#f2f2f2"><i>&lt;&lt;enumeration&gt;&gt;</i><br/><b>OrderStatus</b></td></tr>
-      <tr><td align="left" balign="left">ACCEPTED (Прийнято)<br align="left"/>IN_PROGRESS (В роботі)<br align="left"/>READY (Готово)<br align="left"/>ISSUED (Видано)<br align="left"/>CANCELLED (Скасовано)<br align="left"/></td></tr>
-    </table>>];
+  }
+  subgraph cluster_models { label="models.py — предметна область та бізнес-правила"; style="rounded,dashed"; fontname="Arial"; fontsize=12; color="#888888";
+    Client [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#dbe8ff"><b>Client</b></td></tr><tr><td align="left" balign="left">+id: int<br align="left"/>+full_name: str<br align="left"/>+phone: str<br align="left"/>+registered_at: date<br align="left"/>+orders: list[Order]<br align="left"/></td></tr><tr><td align="left" balign="left">+update(full_name, phone)<br align="left"/>+add_order(order)<br align="left"/>+active_orders(): list[Order]<br align="left"/>+has_active_orders(): bool<br align="left"/>+issued_orders_count(): int<br align="left"/>+is_regular(): bool<br align="left"/>+__str__(): str<br align="left"/></td></tr></table>>];
 
-  Material [label=<
-    <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
-      <tr><td bgcolor="#f2f2f2"><i>&lt;&lt;enumeration&gt;&gt;</i><br/><b>Material</b></td></tr>
-      <tr><td align="left" balign="left">NORMAL (коеф. 1.0)<br align="left"/>DELICATE (коеф. 1.3)<br align="left"/>LEATHER_FUR (коеф. 1.5)<br align="left"/></td></tr>
-    </table>>];
+    Order [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#dbe8ff"><b>Order</b></td></tr><tr><td align="left" balign="left">+number: int<br align="left"/>+client: Client<br align="left"/>+accepted_at: date<br align="left"/>+tariff: Tariff<br align="left"/>+discount_policy: DiscountPolicy<br align="left"/>/is_urgent: bool  {= tariff is URGENT}<br align="left"/>+status: OrderStatus<br align="left"/>+items: list[OrderItem]<br align="left"/>+discount: Decimal<br align="left"/>+total_price: Decimal<br align="left"/>+ready_date: date<br align="left"/>+issued_at: date | None<br align="left"/></td></tr><tr><td align="left" balign="left">+is_editable(): bool<br align="left"/>+add_item(item)<br align="left"/>+remove_item(item)<br align="left"/>+set_tariff(tariff)<br align="left"/>+set_urgent(is_urgent)<br align="left"/>+validate()<br align="left"/>+calculate_total(): Decimal<br align="left"/>+calculate_ready_date(): date<br align="left"/>+price_breakdown(): PriceBreakdown<br align="left"/>+recalculate()<br align="left"/>+can_change_to(new_status): bool<br align="left"/>+change_status(new_status)<br align="left"/>+cancel()<br align="left"/>+issue(payment_confirmed, issued_at): bool<br align="left"/>+is_overdue(today): bool<br align="left"/>+__str__(): str<br align="left"/></td></tr></table>>];
 
-  PaymentMethod [label=<
-    <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
-      <tr><td bgcolor="#f2f2f2"><i>&lt;&lt;enumeration&gt;&gt;</i><br/><b>PaymentMethod</b></td></tr>
-      <tr><td align="left" balign="left">CASH (Готівка)<br align="left"/>CARD (Картка)<br align="left"/></td></tr>
-    </table>>];
+    OrderItem [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#dbe8ff"><b>OrderItem</b></td></tr><tr><td align="left" balign="left">+id: int<br align="left"/>+item_type: str<br align="left"/>+material: Material<br align="left"/>+color: str<br align="left"/>+defects: str<br align="left"/>+services: dict[Service, Decimal]<br align="left"/>+price: Decimal<br align="left"/></td></tr><tr><td align="left" balign="left">+add_service(service, price)<br align="left"/>+remove_service(service)<br align="left"/>+has_service(service): bool<br align="left"/>+max_duration(): int<br align="left"/>+calculate_price(): Decimal<br align="left"/>+__str__(): str<br align="left"/></td></tr></table>>];
 
-  // Асоціація: клієнт оформлює 0..* замовлень
-  Client -> Order [taillabel="1", headlabel="0..*", label=" оформляє", arrowhead=none];
+    Service [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#dbe8ff"><b>Service</b></td></tr><tr><td align="left" balign="left">+id: int<br align="left"/>+name: str<br align="left"/>+base_price: Decimal<br align="left"/>+duration_days: int<br align="left"/>+is_active: bool<br align="left"/></td></tr><tr><td align="left" balign="left">+update(name, base_price, duration_days)<br align="left"/>+activate()<br align="left"/>+deactivate()<br align="left"/>+is_available(): bool<br align="left"/>+__str__(): str<br align="left"/></td></tr></table>>];
 
-  // Композиція: замовлення містить від 1 до 20 речей
+    OrderStatus [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#f2f2f2"><i>&lt;&lt;enumeration&gt;&gt;</i><br/><b>OrderStatus</b></td></tr><tr><td align="left" balign="left">ACCEPTED (Прийнято)<br align="left"/>IN_PROGRESS (В роботі)<br align="left"/>READY (Готово)<br align="left"/>ISSUED (Видано)<br align="left"/>CANCELLED (Скасовано)<br align="left"/></td></tr><tr><td align="left" balign="left">/is_active, /is_final<br align="left"/>+allowed_next()<br align="left"/></td></tr></table>>];
+
+    Material [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#f2f2f2"><i>&lt;&lt;enumeration&gt;&gt;</i><br/><b>Material</b></td></tr><tr><td align="left" balign="left">NORMAL (×1.0)<br align="left"/>DELICATE (×1.3)<br align="left"/>LEATHER_FUR (×1.5)<br align="left"/></td></tr></table>>];
+
+    PaymentMethod [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#f2f2f2"><i>&lt;&lt;enumeration&gt;&gt;</i><br/><b>PaymentMethod</b></td></tr><tr><td align="left" balign="left">CASH (Готівка)<br align="left"/>CARD (Картка)<br align="left"/></td></tr></table>>];
+
+    Errors [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#f8d7da"><i>&lt;&lt;exceptions&gt;&gt;</i><br/><b>ValidationError, BusinessRuleError, InvalidTransitionError</b></td></tr></table>>];
+
+  }
+  subgraph cluster_pricing { label="pricing.py — патерн Strategy"; style="rounded,dashed"; fontname="Arial"; fontsize=12; color="#888888";
+    Tariff [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#fff2cc"><i>&lt;&lt;abstract&gt;&gt;</i><br/><b>Tariff</b></td></tr><tr><td align="left" balign="left">+code: str<br align="left"/>+label: str<br align="left"/></td></tr><tr><td align="left" balign="left">+apply_price(items_sum): Decimal  «abstract»<br align="left"/>+term_days(max_duration): int  «abstract»<br align="left"/>+note(): str<br align="left"/></td></tr></table>>];
+
+    StandardTariff [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#fff2cc"><b>StandardTariff</b></td></tr></table>>];
+
+    UrgentTariff [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#fff2cc"><b>UrgentTariff</b></td></tr><tr><td align="left" balign="left">+markup = 1.5<br align="left"/></td></tr></table>>];
+
+    DiscountPolicy [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#fff2cc"><i>&lt;&lt;abstract&gt;&gt;</i><br/><b>DiscountPolicy</b></td></tr><tr><td align="left" balign="left">+label: str<br align="left"/></td></tr><tr><td align="left" balign="left">+applies_to(client): bool  «abstract»<br align="left"/>+discount(amount): Decimal  «abstract»<br align="left"/></td></tr></table>>];
+
+    NoDiscount [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#fff2cc"><b>NoDiscount</b></td></tr></table>>];
+
+    RegularClientDiscount [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#fff2cc"><b>RegularClientDiscount</b></td></tr><tr><td align="left" balign="left">+rate = 0.05<br align="left"/>+min_issued = 5<br align="left"/></td></tr></table>>];
+
+    PriceBreakdown [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#fff2cc"><i>&lt;&lt;dataclass&gt;&gt;</i><br/><b>PriceBreakdown</b></td></tr><tr><td align="left" balign="left">+items_sum<br align="left"/>+tariff<br align="left"/>+markup<br align="left"/>+discount_policy<br align="left"/>+discount<br align="left"/>+total<br align="left"/></td></tr></table>>];
+
+  }
+  subgraph cluster_db { label="database.py — SQLite"; style="rounded,dashed"; fontname="Arial"; fontsize=12; color="#888888";
+    Database [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#e2f0d9"><b>Database</b></td></tr><tr><td align="left" balign="left">+path<br align="left"/>+connection<br align="left"/></td></tr><tr><td align="left" balign="left">+initialize()<br align="left"/>+transaction(): Iterator[sqlite3.Cursor]<br align="left"/>+fetch_one(sql, params): sqlite3.Row | None<br align="left"/>+fetch_all(sql, params): list[sqlite3.Row]<br align="left"/>+execute(sql, params): int<br align="left"/>+close()<br align="left"/></td></tr></table>>];
+
+    DatabaseError [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#f8d7da"><i>&lt;&lt;exception&gt;&gt;</i><br/><b>DatabaseError</b></td></tr></table>>];
+
+  }
+  ConsoleApp -> DryCleaningService [arrowhead=vee, label=" використовує"];
+  ConsoleApp -> Console [style=dashed, arrowhead=vee, label=" «uses»"];
+  ConsoleApp -> OrderFilter [style=dashed, arrowhead=vee, label=" «creates»"];
+  DryCleaningService -> Database [arrowhead=vee, label=" db"];
+  DryCleaningService -> Order [style=dashed, arrowhead=vee, label=" «створює / завантажує»"];
+  DryCleaningService -> OrderFilter [style=dashed, arrowhead=vee];
+  NotFoundError -> Errors [arrowhead=empty, label=" BusinessRuleError"];
+  Client -> Order [arrowhead=none, taillabel="1", headlabel="0..*", label=" оформляє"];
   Order -> OrderItem [dir=both, arrowtail=diamond, arrowhead=none, taillabel="1", headlabel="1..20", label=" містить"];
-
-  // Асоціація: річ має 1..* послуг, послуга використовується в 0..* речах
   OrderItem -> Service [arrowhead=vee, taillabel="0..*", headlabel="1..*", label=" вибрані послуги"];
-
-  // Залежності від переліків
-  Order -> OrderStatus [style=dashed, arrowhead=vee, label=" «uses»"];
-  OrderItem -> Material [style=dashed, arrowhead=vee, label=" «uses»"];
-
-  { rank=same; Client; Order; }
-  { rank=same; OrderItem; Service; }
-  Order -> PaymentMethod [style=dashed, arrowhead=vee, label=" «uses» (видача)"];
-  TariffNote [shape=note, fontname="Arial", fontsize=10, style=filled, fillcolor="#fff2cc",
-              label="Tariff, DiscountPolicy та їхні реалізації\n(патерн Strategy, pricing.py):\nдив. docs/pattern-diagram.png"];
-  Order -> TariffNote [style=dotted, arrowhead=none];
+  Order -> OrderStatus [style=dashed, arrowhead=vee];
+  Order -> PaymentMethod [style=dashed, arrowhead=vee];
+  OrderItem -> Material [style=dashed, arrowhead=vee];
+  Order -> Tariff [arrowhead=vee, taillabel="", headlabel="1", label=" tariff"];
+  Order -> DiscountPolicy [arrowhead=vee, headlabel="1", label=" discount_policy"];
+  Order -> PriceBreakdown [style=dashed, arrowhead=vee, label=" «creates»"];
+  Client -> RegularClientDiscount [style=dashed, arrowhead=vee, label=" is_regular()"];
+  StandardTariff -> Tariff [arrowhead=empty];
+  UrgentTariff -> Tariff [arrowhead=empty];
+  NoDiscount -> DiscountPolicy [arrowhead=empty];
+  RegularClientDiscount -> DiscountPolicy [arrowhead=empty];
 }

@@ -17,7 +17,7 @@ from datetime import date
 from pathlib import Path
 
 from database import Database, DatabaseError
-from models import Client, Material, Order, OrderItem, OrderStatus, PaymentMethod
+from models import Material, Order, OrderItem, OrderStatus, PaymentMethod
 from services import DryCleaningService
 
 CLIENTS = [
