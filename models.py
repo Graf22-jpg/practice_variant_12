@@ -10,16 +10,22 @@
 
 from __future__ import annotations
 
-import math
 import re
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from enum import Enum
 
+from pricing import (
+    NO_DISCOUNT,
+    REGULAR_CLIENT,
+    DiscountPolicy,
+    PriceBreakdown,
+    Tariff,
+    discount_policy_for,
+    tariff_for,
+)
+
 MONEY_STEP = Decimal("0.01")
-URGENT_MARKUP = Decimal("1.5")         # BR-04: +50 %
-REGULAR_DISCOUNT = Decimal("0.05")     # BR-05: знижка 5 %
-REGULAR_MIN_ISSUED = 5                 # BR-05: від 5 виданих замовлень
 MAX_ITEMS_IN_ORDER = 20                # BR-07
 MAX_SERVICE_PRICE = Decimal("100000")  # BR-02
 MIN_DURATION_DAYS, MAX_DURATION_DAYS = 1, 30  # BR-02
@@ -216,8 +222,8 @@ class Client:
         return sum(1 for o in self.orders if o.status is OrderStatus.ISSUED)
 
     def is_regular(self) -> bool:
-        """Постійний клієнт: щонайменше 5 виданих замовлень (BR-05)."""
-        return self.issued_orders_count() >= REGULAR_MIN_ISSUED
+        """Постійний клієнт (BR-05): умову визначає стратегія RegularClientDiscount."""
+        return REGULAR_CLIENT.applies_to(self)
 
     def __str__(self) -> str:
         mark = " [постійний клієнт]" if self.is_regular() else ""
@@ -405,13 +411,15 @@ class Order:
 
     def __init__(self, client: Client, is_urgent: bool = False,
                  accepted_at: date | None = None, number: int | None = None,
-                 status: OrderStatus = INITIAL_STATUS) -> None:
+                 status: OrderStatus = INITIAL_STATUS, tariff: Tariff | None = None) -> None:
         if not isinstance(client, Client):
             raise ValidationError("Замовлення можна створити лише для клієнта з бази.")
         self.number = number
         self.client = client
         self.accepted_at = accepted_at or date.today()
-        self.is_urgent = bool(is_urgent)
+        # Strategy: тариф і політика знижки визначають ціну та строк (pricing.py)
+        self.tariff: Tariff = tariff or tariff_for(is_urgent)
+        self.discount_policy: DiscountPolicy = NO_DISCOUNT
         self.status = status
         self.items: list[OrderItem] = []
         self.discount = Decimal("0.00")
@@ -450,10 +458,19 @@ class Order:
         self.items.remove(item)
         self.recalculate()
 
-    def set_urgent(self, is_urgent: bool) -> None:
+    @property
+    def is_urgent(self) -> bool:
+        """Ознака терміновості, як її зберігає база даних (orders.is_urgent)."""
+        return self.tariff.code == tariff_for(True).code
+
+    def set_tariff(self, tariff: Tariff) -> None:
+        """Заміна стратегії тарифу з перерахунком ціни й строку."""
         self._ensure_editable()
-        self.is_urgent = bool(is_urgent)
+        self.tariff = tariff
         self.recalculate()
+
+    def set_urgent(self, is_urgent: bool) -> None:
+        self.set_tariff(tariff_for(is_urgent))
 
     def validate(self) -> None:
         """Перевірка перед підтвердженням замовлення (BR-07, E-08)."""
@@ -466,22 +483,36 @@ class Order:
     # --- розрахунки ---
 
     def calculate_total(self) -> Decimal:
-        """Вартість замовлення за BR-03 – BR-05."""
-        subtotal = sum((item.calculate_price() for item in self.items), Decimal("0"))
-        if self.is_urgent:
-            subtotal *= URGENT_MARKUP
-        subtotal = money(subtotal)
-        self.discount = money(subtotal * REGULAR_DISCOUNT) if self.client.is_regular() else Decimal("0.00")
-        self.total_price = subtotal - self.discount
+        """Вартість замовлення (BR-03 – BR-05).
+
+        Сума за речі -> стратегія тарифу -> стратегія знижки. Order не знає,
+        як саме рахуються надбавка й знижка: це вирішують стратегії.
+        """
+        items_sum = sum((item.calculate_price() for item in self.items), Decimal("0"))
+        amount = self.tariff.apply_price(items_sum)
+        self.discount_policy = discount_policy_for(self.client)
+        self.discount = self.discount_policy.discount(amount)
+        self.total_price = amount - self.discount
         return self.total_price
 
     def calculate_ready_date(self) -> date:
-        """Дата приймання + найдовша послуга; терміново — удвічі швидше, мін. 1 день (BR-06)."""
-        days = max((item.max_duration() for item in self.items), default=0)
-        if self.is_urgent and days:
-            days = max(1, math.ceil(days / 2))
-        self.ready_date = self.accepted_at + timedelta(days=days)
+        """Дата приймання + строк за тарифом від найдовшої послуги (BR-06)."""
+        max_duration = max((item.max_duration() for item in self.items), default=0)
+        self.ready_date = self.accepted_at + timedelta(days=self.tariff.term_days(max_duration))
         return self.ready_date
+
+    def price_breakdown(self) -> PriceBreakdown:
+        """Розкладка збереженої вартості для показу: сума за речі, надбавка, знижка, разом."""
+        items_sum = money(sum((item.price for item in self.items), Decimal("0")))
+        amount = self.total_price + self.discount
+        return PriceBreakdown(
+            items_sum=items_sum,
+            tariff=self.tariff,
+            markup=amount - items_sum,
+            discount_policy=self.discount_policy,
+            discount=self.discount,
+            total=self.total_price,
+        )
 
     def recalculate(self) -> None:
         self.calculate_total()

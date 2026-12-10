@@ -16,9 +16,7 @@ from functools import wraps
 
 from database import Database, DatabaseError
 from models import (
-    REGULAR_DISCOUNT,
     TRANSITION_EVENTS,
-    URGENT_MARKUP,
     BusinessRuleError,
     Client,
     Material,
@@ -39,6 +37,7 @@ from models import (
     validate_price,
     validate_service_name,
 )
+from pricing import REGULAR_CLIENT, URGENT
 from services import (
     CLIENT_SORT_FIELDS,
     ORDER_SORT_FIELDS,
@@ -254,13 +253,15 @@ def print_client_card(client) -> None:
 
 
 def print_totals(order: Order) -> None:
-    items_sum = money(sum((item.price for item in order.items), Decimal("0")))
-    print(f"  {'Сума за речі:':<18}{items_sum} грн")
-    if order.is_urgent:
-        markup = money(items_sum * (URGENT_MARKUP - 1))
-        print(f"  {'Терміновість:':<18}+{markup} грн (+50 %)")
-    if order.discount:
-        print(f"  {'Знижка:':<18}-{order.discount} грн ({int(REGULAR_DISCOUNT * 100)} %, постійний клієнт)")
+    """Підсумки замовлення. Назви й умови тарифу та знижки беруться зі стратегій."""
+    bd = order.price_breakdown()
+    print(f"  {'Сума за речі:':<18}{bd.items_sum} грн")
+    if bd.markup:
+        note = bd.tariff.note()
+        print(f"  {'Надбавка:':<18}+{bd.markup} грн ({bd.tariff.label.lower()}"
+              + (f", {note})" if note else ")"))
+    if bd.discount:
+        print(f"  {'Знижка:':<18}-{bd.discount} грн ({bd.discount_policy.label.lower()})")
     final_label = {
         OrderStatus.ISSUED: "СПЛАЧЕНО:",
         OrderStatus.CANCELLED: "Сума (скасовано):",
@@ -514,7 +515,8 @@ class ConsoleApp:
         phone, client = ask("Телефон клієнта", find)
         if client:
             print(f"Клієнт: {client.full_name}. Видано замовлень: {client.issued_orders_count()}"
-                  + (" — постійний клієнт, знижка 5 %" if client.is_regular() else ""))
+                  + (f" — постійний клієнт, знижка {REGULAR_CLIENT.percent} %"
+                     if client.is_regular() else ""))
             return client
         print("Клієнта з таким телефоном немає в базі.")
         if not ask_yes_no("Зареєструвати нового клієнта?"):
@@ -583,7 +585,7 @@ class ConsoleApp:
             if not ask_yes_no("Додати ще одну річ?"):
                 break
 
-        order.set_urgent(ask_yes_no("Термінове виконання (+50 %, удвічі швидше)?"))
+        order.set_urgent(ask_yes_no(f"Термінове виконання ({URGENT.note()})?"))
 
         print("\nПеревірте замовлення:")
         for i, item in enumerate(order.items, start=1):
@@ -769,7 +771,7 @@ class ConsoleApp:
               f"Оплачено: {order.total_price} грн ({method.label.lower()}).")
         if became_regular:
             print(f"Клієнт {order.client.full_name} став постійним: "
-                  f"на наступні замовлення діє знижка 5 %.")
+                  f"на наступні замовлення діє знижка {REGULAR_CLIENT.percent} %.")
 
     # ---------- Контроль прострочених ----------
 

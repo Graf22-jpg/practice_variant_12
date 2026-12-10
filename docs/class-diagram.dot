@@ -14,8 +14,8 @@ digraph ClassDiagram {
   Order [label=<
     <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
       <tr><td bgcolor="#dbe8ff"><b>Order</b></td></tr>
-      <tr><td align="left" balign="left">+number: int<br align="left"/>+client: Client<br align="left"/>+accepted_at: date<br align="left"/>+ready_date: date<br align="left"/>+is_urgent: bool<br align="left"/>+status: OrderStatus<br align="left"/>+discount: Decimal<br align="left"/>+total_price: Decimal<br align="left"/>+issued_at: date<br align="left"/>+items: list[OrderItem]<br align="left"/></td></tr>
-      <tr><td align="left" balign="left">+is_editable(): bool<br align="left"/>+add_item(item: OrderItem)<br align="left"/>+remove_item(item: OrderItem)<br align="left"/>+set_urgent(is_urgent: bool)<br align="left"/>+validate()<br align="left"/>+calculate_total(): Decimal<br align="left"/>+calculate_ready_date(): date<br align="left"/>+recalculate()<br align="left"/>+can_change_to(status): bool<br align="left"/>+change_status(new_status: OrderStatus)<br align="left"/>+cancel()<br align="left"/>+issue(payment_confirmed: bool, issued_at: date): bool<br align="left"/>+is_overdue(today: date): bool<br align="left"/>+__str__(): str<br align="left"/></td></tr>
+      <tr><td align="left" balign="left">+number: int<br align="left"/>+client: Client<br align="left"/>+accepted_at: date<br align="left"/>+ready_date: date<br align="left"/>+tariff: Tariff<br align="left"/>+discount_policy: DiscountPolicy<br align="left"/>/is_urgent: bool<br align="left"/>+status: OrderStatus<br align="left"/>+discount: Decimal<br align="left"/>+total_price: Decimal<br align="left"/>+issued_at: date<br align="left"/>+items: list[OrderItem]<br align="left"/></td></tr>
+      <tr><td align="left" balign="left">+is_editable(): bool<br align="left"/>+add_item(item: OrderItem)<br align="left"/>+remove_item(item: OrderItem)<br align="left"/>+set_tariff(tariff: Tariff)<br align="left"/>+set_urgent(is_urgent: bool)<br align="left"/>+validate()<br align="left"/>+calculate_total(): Decimal<br align="left"/>+calculate_ready_date(): date<br align="left"/>+recalculate()<br align="left"/>+price_breakdown(): PriceBreakdown<br align="left"/>+can_change_to(status): bool<br align="left"/>+change_status(new_status: OrderStatus)<br align="left"/>+cancel()<br align="left"/>+issue(payment_confirmed: bool, issued_at: date): bool<br align="left"/>+is_overdue(today: date): bool<br align="left"/>+__str__(): str<br align="left"/></td></tr>
     </table>>];
 
   OrderItem [label=<
@@ -66,4 +66,7 @@ digraph ClassDiagram {
   { rank=same; Client; Order; }
   { rank=same; OrderItem; Service; }
   Order -> PaymentMethod [style=dashed, arrowhead=vee, label=" «uses» (видача)"];
+  TariffNote [shape=note, fontname="Arial", fontsize=10, style=filled, fillcolor="#fff2cc",
+              label="Tariff, DiscountPolicy та їхні реалізації\n(патерн Strategy, pricing.py):\nдив. docs/pattern-diagram.png"];
+  Order -> TariffNote [style=dotted, arrowhead=none];
 }

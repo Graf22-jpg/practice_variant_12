@@ -87,6 +87,7 @@ python -m unittest discover tests
 practice_variant_12/
 ├── main.py          # запуск програми та консольне меню
 ├── models.py        # класи предметної області
+├── pricing.py       # патерн Strategy: тарифи та знижки
 ├── services.py      # бізнес-логіка
 ├── database.py      # робота з SQLite
 ├── demo_data.py     # демонстраційні дані
@@ -104,6 +105,7 @@ practice_variant_12/
 - [Перевірка завершення бізнес-процесу](docs/business-check.md)
 - [Валідація та обробка помилок](docs/validation.md)
 - [Пошук, фільтрація та сортування](docs/search-check.md)
+- [Патерн проєктування Strategy](docs/design-pattern.md)
 - [Стани замовлення](docs/states.md) та [UML State Machine Diagram](docs/state-diagram.png)
 - [SQL-схема бази даних](docs/schema.sql) (таблиці створюються програмно в `database.py`)
 - [Структура даних (класи, таблиці, ключі)](docs/data-model.md) та [діаграми класів і ER](docs/class-diagram.png)

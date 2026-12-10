@@ -17,6 +17,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from database import Database, like_pattern
+from pricing import NO_DISCOUNT, REGULAR_CLIENT
 from models import (
     BusinessRuleError,
     Client,
@@ -139,6 +140,8 @@ def order_from_row(row: sqlite3.Row, client: Client) -> Order:
     order.discount = _decimal(row["discount"])
     order.total_price = _decimal(row["total_price"])
     order.issued_at = date.fromisoformat(row["issued_at"]) if row["issued_at"] else None
+    # знижку зафіксовано при оформленні; єдина політика з ненульовою знижкою — постійний клієнт
+    order.discount_policy = REGULAR_CLIENT if order.discount else NO_DISCOUNT
     return order
 
 

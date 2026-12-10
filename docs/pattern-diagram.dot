@@ -1,0 +1,72 @@
+digraph StrategyPattern {
+  graph [fontname="Arial", fontsize=15, rankdir=TB, nodesep=0.6, ranksep=0.8, pad=0.4,
+         label="Патерн Strategy: розрахунок вартості та строку замовлення (варіант 12)\n ", labelloc=t];
+  node  [shape=plaintext, fontname="Arial", fontsize=11];
+  edge  [fontname="Arial", fontsize=10, color="#333333"];
+
+  Callers [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
+      <tr><td bgcolor="#eeeeee"><i>Клієнт патерна</i><br/><b>DryCleaningService / ConsoleApp</b></td></tr>
+      <tr><td align="left" balign="left">new_order(client, is_urgent)<br align="left"/>set_order_urgent(number, ...)<br align="left"/>print_totals(order)<br align="left"/></td></tr>
+    </table>>];
+
+  Order [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
+      <tr><td bgcolor="#dbe8ff"><i>Context</i><br/><b>Order</b></td></tr>
+      <tr><td align="left" balign="left">+tariff: Tariff<br align="left"/>+discount_policy: DiscountPolicy<br align="left"/>+discount: Decimal<br align="left"/>+total_price: Decimal<br align="left"/>/is_urgent: bool  {= tariff.code == "URGENT"}<br align="left"/></td></tr>
+      <tr><td align="left" balign="left">+set_tariff(tariff: Tariff)<br align="left"/>+set_urgent(is_urgent: bool)<br align="left"/>+calculate_total(): Decimal<br align="left"/>+calculate_ready_date(): date<br align="left"/>+price_breakdown(): PriceBreakdown<br align="left"/></td></tr>
+    </table>>];
+
+  Tariff [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
+      <tr><td bgcolor="#fff2cc"><i>&lt;&lt;abstract&gt;&gt; Strategy</i><br/><b><i>Tariff</i></b></td></tr>
+      <tr><td align="left" balign="left">+code: str<br align="left"/>+label: str<br align="left"/></td></tr>
+      <tr><td align="left" balign="left"><i>+apply_price(items_sum): Decimal</i><br align="left"/><i>+term_days(max_duration): int</i><br align="left"/>+note(): str<br align="left"/></td></tr>
+    </table>>];
+
+  Discount [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
+      <tr><td bgcolor="#fff2cc"><i>&lt;&lt;abstract&gt;&gt; Strategy</i><br/><b><i>DiscountPolicy</i></b></td></tr>
+      <tr><td align="left" balign="left">+label: str<br align="left"/></td></tr>
+      <tr><td align="left" balign="left"><i>+applies_to(client): bool</i><br align="left"/><i>+discount(amount): Decimal</i><br align="left"/></td></tr>
+    </table>>];
+
+  Standard [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
+      <tr><td bgcolor="#e2f0d9"><i>ConcreteStrategy</i><br/><b>StandardTariff</b></td></tr>
+      <tr><td align="left" balign="left">ціна без змін<br align="left"/>строк = найдовша послуга<br align="left"/></td></tr>
+    </table>>];
+  Urgent [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
+      <tr><td bgcolor="#e2f0d9"><i>ConcreteStrategy</i><br/><b>UrgentTariff</b></td></tr>
+      <tr><td align="left" balign="left">+markup = 1.5<br align="left"/>ціна × 1.5 (BR-04)<br align="left"/>строк ⌈d/2⌉, мін. 1 день (BR-06)<br align="left"/></td></tr>
+    </table>>];
+  NoDisc [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
+      <tr><td bgcolor="#e2f0d9"><i>ConcreteStrategy</i><br/><b>NoDiscount</b></td></tr>
+      <tr><td align="left" balign="left">знижка 0<br align="left"/></td></tr>
+    </table>>];
+  Regular [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
+      <tr><td bgcolor="#e2f0d9"><i>ConcreteStrategy</i><br/><b>RegularClientDiscount</b></td></tr>
+      <tr><td align="left" balign="left">+rate = 0.05<br align="left"/>+min_issued = 5<br align="left"/>≥ 5 виданих → −5 % (BR-05)<br align="left"/></td></tr>
+    </table>>];
+
+  Select [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="5">
+      <tr><td bgcolor="#f2f2f2"><i>&lt;&lt;вибір стратегії&gt;&gt;</i><br/><b>pricing.py</b></td></tr>
+      <tr><td align="left" balign="left">+tariff_for(is_urgent): Tariff<br align="left"/>+discount_policy_for(client): DiscountPolicy<br align="left"/>+DISCOUNT_POLICIES: list<br align="left"/></td></tr>
+    </table>>];
+
+  Callers -> Order [arrowhead=vee, label=" використовує"];
+  Order -> Tariff [arrowhead=vee, taillabel="1", headlabel="1", label=" делегує ціну й строк"];
+  Order -> Discount [arrowhead=vee, taillabel="1", headlabel="1", label=" делегує знижку"];
+  Order -> Select [style=dashed, arrowhead=vee, label=" «uses»"];
+  Standard -> Tariff [arrowhead=empty];
+  Urgent -> Tariff [arrowhead=empty];
+  NoDisc -> Discount [arrowhead=empty];
+  Regular -> Discount [arrowhead=empty];
+
+  { rank=same; Tariff; Discount; }
+  { rank=same; Standard; Urgent; NoDisc; Regular; }
+}
