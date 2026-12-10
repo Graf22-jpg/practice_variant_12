@@ -10,11 +10,13 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 
-from database import Database
+from database import Database, like_pattern
 from models import (
     BusinessRuleError,
     Client,
@@ -32,6 +34,71 @@ from models import (
 
 class NotFoundError(BusinessRuleError):
     """Об'єкт із вказаним ідентифікатором не знайдено (E-07)."""
+
+
+# ---------- Параметри пошуку, фільтрації та сортування (FR-05, FR-24, FR-25) ----------
+
+# Дозволені поля сортування -> вираз ORDER BY. Значення від користувача
+# ніколи не підставляються в SQL напряму: лише ключі з цього словника.
+ORDER_SORT_FIELDS: dict[str, tuple[str, str]] = {
+    "number":   ("номер замовлення",  "o.order_id"),
+    "accepted": ("дата приймання",    "o.accepted_at"),
+    "ready":    ("дата готовності",   "o.ready_date"),
+    "total":    ("вартість",          "o.total_price"),
+    "client":   ("ПІБ клієнта",       "c.full_name COLLATE UK"),
+}
+SERVICE_SORT_FIELDS: dict[str, tuple[str, str]] = {
+    "name":     ("назва",             "name COLLATE UK"),
+    "price":    ("ціна",              "base_price"),
+    "duration": ("тривалість",        "duration_days"),
+}
+CLIENT_SORT_FIELDS: dict[str, tuple[str, str]] = {
+    "name":     ("ПІБ",               "c.full_name COLLATE UK"),
+    "registered": ("дата реєстрації", "c.registered_at"),
+    "orders":   ("кількість замовлень", "orders_count"),
+}
+
+
+@dataclass
+class OrderFilter:
+    """Умови пошуку замовлень. Порожнє поле означає «без обмеження»."""
+
+    number: int | None = None
+    client_text: str = ""                 # частина ПІБ або телефону
+    item_text: str = ""                   # частина типу виробу, кольору або дефектів
+    statuses: list[OrderStatus] = field(default_factory=list)
+    date_from: date | None = None         # дата приймання від (включно)
+    date_to: date | None = None           # дата приймання до (включно)
+    urgent_only: bool = False
+    overdue_only: bool = False
+    sort_by: str = "number"
+    descending: bool = False
+
+    def describe(self) -> str:
+        parts = []
+        if self.number is not None:
+            parts.append(f"номер = {self.number}")
+        if self.client_text:
+            parts.append(f"клієнт містить «{self.client_text}»")
+        if self.item_text:
+            parts.append(f"річ містить «{self.item_text}»")
+        if self.statuses:
+            parts.append("статус: " + ", ".join(s.label for s in self.statuses))
+        if self.date_from:
+            parts.append(f"прийнято від {self.date_from:%d.%m.%Y}")
+        if self.date_to:
+            parts.append(f"прийнято до {self.date_to:%d.%m.%Y}")
+        if self.urgent_only:
+            parts.append("лише термінові")
+        if self.overdue_only:
+            parts.append("лише прострочені")
+        direction = "за спаданням" if self.descending else "за зростанням"
+        sort = f"сортування: {ORDER_SORT_FIELDS[self.sort_by][0]}, {direction}"
+        return "; ".join(parts or ["усі замовлення"]) + f" | {sort}"
+
+
+def _digits(text: str) -> str:
+    return re.sub(r"\D", "", text)
 
 
 # ---------- Перетворення рядків БД -> об'єкти ----------
@@ -149,6 +216,35 @@ class DryCleaningService:
             cur.execute("DELETE FROM clients WHERE client_id = ?", (client.id,))
         return len(client.orders)
 
+    def search_clients(self, text: str, sort_by: str = "name",
+                       descending: bool = False) -> list[Client]:
+        """Пошук клієнтів за частиною ПІБ (без урахування регістру) або телефону (FR-05).
+
+        «петр» знайде «Петренко Іван»; «067 111» — телефон +380671112233.
+        """
+        text = " ".join(text.split())
+        if not text:
+            raise ValidationError("Введіть частину ПІБ або телефону.")
+        if sort_by not in CLIENT_SORT_FIELDS:
+            raise ValidationError("Невідоме поле сортування.")
+        conditions, params = [], []
+        digits = _digits(text)
+        if any(ch.isalpha() for ch in text) or len(digits) < 3:
+            conditions.append("UFOLD(c.full_name) LIKE ? ESCAPE '\\'")    # текст шукається буквально
+            params.append(like_pattern(text))
+        if len(digits) >= 3:
+            conditions.append("c.phone LIKE ?")
+            params.append(f"%{digits.lstrip('0') if digits.startswith('0') else digits}%")
+        order_expr = CLIENT_SORT_FIELDS[sort_by][1]
+        rows = self.db.fetch_all(
+            f"""SELECT c.*, (SELECT COUNT(*) FROM orders o WHERE o.client_id = c.client_id) AS orders_count
+                FROM clients AS c
+                WHERE {' OR '.join(conditions)}
+                ORDER BY {order_expr} {'DESC' if descending else 'ASC'}, c.client_id""",
+            tuple(params),
+        )
+        return [self._load_client(r) for r in rows]
+
     def find_client_by_phone(self, phone: str) -> Client | None:
         row = self.db.fetch_one(
             "SELECT * FROM clients WHERE phone = ?", (normalize_phone(phone),)
@@ -163,6 +259,28 @@ class DryCleaningService:
             sql += " WHERE is_active = 1"
         sql += " ORDER BY service_id"
         return [service_from_row(r) for r in self.db.fetch_all(sql)]
+
+    def search_services(self, text: str = "", active: bool | None = None,
+                        sort_by: str = "name", descending: bool = False) -> list[Service]:
+        """Пошук послуг за частиною назви, фільтр активності, сортування (SQL)."""
+        if sort_by not in SERVICE_SORT_FIELDS:
+            raise ValidationError("Невідоме поле сортування.")
+        conditions, params = [], []
+        text = " ".join(text.split())
+        if text:
+            conditions.append("UFOLD(name) LIKE ? ESCAPE '\\'")
+            params.append(like_pattern(text))
+        if active is not None:
+            conditions.append("is_active = ?")
+            params.append(int(active))
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        order_expr = SERVICE_SORT_FIELDS[sort_by][1]
+        rows = self.db.fetch_all(
+            f"SELECT * FROM services {where} "
+            f"ORDER BY {order_expr} {'DESC' if descending else 'ASC'}, service_id",
+            tuple(params),
+        )
+        return [service_from_row(r) for r in rows]
 
     def get_service(self, service_id: int) -> Service:
         row = self.db.fetch_one("SELECT * FROM services WHERE service_id = ?", (service_id,))
@@ -472,6 +590,72 @@ class DryCleaningService:
         with self.db.transaction() as cur:
             self._update_order_totals(cur, order)
         return order
+
+    def search_orders(self, flt: OrderFilter,
+                      today: date | None = None) -> list[tuple[Order, int]]:
+        """Пошук, фільтрація та сортування замовлень одним SQL-запитом (FR-23 – FR-25).
+
+        Повертає пари (замовлення, кількість речей). Усі умови поєднуються через AND.
+        """
+        if flt.sort_by not in ORDER_SORT_FIELDS:
+            raise ValidationError("Невідоме поле сортування.")
+        if flt.date_from and flt.date_to and flt.date_from > flt.date_to:
+            raise ValidationError("Початкова дата не може бути пізнішою за кінцеву.")
+        conditions, params = [], []
+
+        if flt.number is not None:
+            conditions.append("o.order_id = ?")
+            params.append(flt.number)
+        client_text = " ".join(flt.client_text.split())
+        if client_text:
+            alternatives = ["UFOLD(c.full_name) LIKE ? ESCAPE '\\'"]
+            params.append(like_pattern(client_text))
+            digits = _digits(client_text)
+            if len(digits) >= 3:
+                alternatives.append("c.phone LIKE ?")
+                params.append(f"%{digits.lstrip('0') if digits.startswith('0') else digits}%")
+            conditions.append(f"({' OR '.join(alternatives)})")
+        item_text = " ".join(flt.item_text.split())
+        if item_text:
+            conditions.append(
+                """EXISTS (SELECT 1 FROM order_items AS i
+                           WHERE i.order_id = o.order_id
+                             AND (UFOLD(i.item_type) LIKE ? ESCAPE '\\'
+                                  OR UFOLD(i.color) LIKE ? ESCAPE '\\'
+                                  OR UFOLD(COALESCE(i.defects, '')) LIKE ? ESCAPE '\\'))""")
+            params.extend([like_pattern(item_text)] * 3)
+        if flt.statuses:
+            conditions.append(f"o.status IN ({', '.join('?' * len(flt.statuses))})")
+            params.extend(s.name for s in flt.statuses)
+        if flt.date_from:
+            conditions.append("o.accepted_at >= ?")
+            params.append(flt.date_from.isoformat())
+        if flt.date_to:
+            conditions.append("o.accepted_at <= ?")
+            params.append(flt.date_to.isoformat())
+        if flt.urgent_only:
+            conditions.append("o.is_urgent = 1")
+        if flt.overdue_only:                                             # BR-12
+            conditions.append("o.status IN ('ACCEPTED', 'IN_PROGRESS') AND o.ready_date < ?")
+            params.append((today or date.today()).isoformat())
+
+        where = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        order_expr = ORDER_SORT_FIELDS[flt.sort_by][1]
+        direction = "DESC" if flt.descending else "ASC"
+        rows = self.db.fetch_all(
+            f"""SELECT o.*, c.full_name, c.phone, c.registered_at,
+                       (SELECT COUNT(*) FROM order_items AS i WHERE i.order_id = o.order_id) AS items_count
+                FROM orders AS o JOIN clients AS c ON c.client_id = o.client_id
+                {where}
+                ORDER BY {order_expr} {direction}, o.order_id {direction}""",
+            tuple(params),
+        )
+        clients: dict[int, Client] = {}
+        result = []
+        for row in rows:
+            client = clients.get(row["client_id"]) or clients.setdefault(row["client_id"], client_from_row(row))
+            result.append((order_from_row(row, client), row["items_count"]))
+        return result
 
     def list_orders(self) -> list[Order]:
         """Усі замовлення з клієнтами (SELECT з JOIN), без складу речей."""

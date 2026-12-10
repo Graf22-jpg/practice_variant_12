@@ -68,6 +68,13 @@
 python main.py
 ```
 
+## Демонстраційні дані
+
+```bash
+python demo_data.py            # створює окрему базу demo.db (8 клієнтів, 8 послуг, 10 замовлень)
+python main.py --db demo.db    # запуск програми з демонстраційною базою
+```
+
 ## Запуск автоматизованих тестів
 
 ```bash
@@ -82,6 +89,7 @@ practice_variant_12/
 ├── models.py        # класи предметної області
 ├── services.py      # бізнес-логіка
 ├── database.py      # робота з SQLite
+├── demo_data.py     # демонстраційні дані
 ├── README.md
 ├── docs/            # вимоги, UML-діаграми, тестова документація
 └── tests/           # автоматизовані тести (unittest)
@@ -95,6 +103,7 @@ practice_variant_12/
 - [Основний бізнес-процес](docs/business-process.md)
 - [Перевірка завершення бізнес-процесу](docs/business-check.md)
 - [Валідація та обробка помилок](docs/validation.md)
+- [Пошук, фільтрація та сортування](docs/search-check.md)
 - [Стани замовлення](docs/states.md) та [UML State Machine Diagram](docs/state-diagram.png)
 - [SQL-схема бази даних](docs/schema.sql) (таблиці створюються програмно в `database.py`)
 - [Структура даних (класи, таблиці, ключі)](docs/data-model.md) та [діаграми класів і ER](docs/class-diagram.png)

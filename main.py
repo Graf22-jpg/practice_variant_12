@@ -7,8 +7,10 @@ models.py і services.py, роботу з SQLite — database.py.
 
 from __future__ import annotations
 
+import argparse
 import re
 from collections.abc import Callable
+from datetime import date, datetime
 from decimal import Decimal
 from functools import wraps
 
@@ -37,12 +39,17 @@ from models import (
     validate_price,
     validate_service_name,
 )
-from services import DryCleaningService
+from services import (
+    CLIENT_SORT_FIELDS,
+    ORDER_SORT_FIELDS,
+    SERVICE_SORT_FIELDS,
+    DryCleaningService,
+    OrderFilter,
+)
 
 APP_NAME = "Система управління послугами хімчистки"
 VARIANT = 12
 
-NOT_IMPLEMENTED_MESSAGE = "Функція буде реалізована пізніше."
 CANCEL_WORD = "0"
 MAX_ID_DIGITS = 9            # ID та номери: до 999 999 999 (захист від переповнення INTEGER у SQLite)
 _NUMBER = re.compile(r"[0-9]+")
@@ -79,10 +86,11 @@ def ask(prompt: str, convert: Callable[[str], object] = str, allow_empty: bool =
             print(f"  {error}")
 
 
-def ask_optional(prompt: str, convert: Callable[[str], object] = str):
-    """Як ask(), але порожній рядок (Enter) означає «залишити без змін» і повертає None."""
+def ask_optional(prompt: str, convert: Callable[[str], object] = str,
+                 hint: str = "Enter — без змін"):
+    """Як ask(), але порожній рядок (Enter) повертає None («без змін» / «пропустити»)."""
     while True:
-        raw = input(f"{prompt} [Enter — без змін]: ").strip()
+        raw = input(f"{prompt} [{hint}]: ").strip()
         if raw == CANCEL_WORD:
             raise Cancelled
         if not raw:
@@ -133,6 +141,47 @@ def ask_yes_no(prompt: str) -> bool:
         print("  Введіть «так» або «ні».")
 
 
+def parse_date(raw: str) -> date:
+    """Дата у форматі дд.мм.рррр."""
+    try:
+        return datetime.strptime(raw.strip(), "%d.%m.%Y").date()
+    except ValueError:
+        raise ValidationError("Дата: формат дд.мм.рррр, наприклад 05.12.2026.") from None
+
+
+def ask_sort(fields: dict[str, tuple[str, str]], default: str) -> tuple[str, bool]:
+    """Вибір поля й напрямку сортування. Enter — сортування за замовчуванням."""
+    keys = list(fields)
+    print("Сортування:")
+    for i, key in enumerate(keys, start=1):
+        print(f"   {i}. {fields[key][0]}")
+    choice = ask_optional("Поле (номер)", lambda raw: keys[parse_choice(raw, len(keys))],
+                          hint=f"Enter — {fields[default][0]}")
+    sort_by = choice or default
+    descending = ask_optional("Напрямок: 1 — за зростанням, 2 — за спаданням",
+                              lambda raw: parse_choice(raw, 2) == 1,
+                              hint="Enter — за зростанням") or False
+    return sort_by, descending
+
+
+def ask_statuses() -> list[OrderStatus]:
+    statuses = list(OrderStatus)
+    for i, st in enumerate(statuses, start=1):
+        print(f"   {i}. {st.label}")
+
+    def to_statuses(raw: str) -> list[OrderStatus]:
+        parts = [p for p in raw.replace(";", ",").split(",") if p.strip()]
+        chosen = []
+        for part in parts:
+            st = statuses[parse_choice(part, len(statuses))]
+            if st not in chosen:
+                chosen.append(st)
+        if not chosen:
+            raise ValidationError("Оберіть хоча б один статус.")
+        return chosen
+    return ask("Статуси (номери через кому)", to_statuses)
+
+
 # ---------- Виведення ----------
 
 def print_table(headers: list[str], rows: list[list[object]]) -> None:
@@ -147,6 +196,21 @@ def print_table(headers: list[str], rows: list[list[object]]) -> None:
 
 def fmt_date(value) -> str:
     return value.strftime("%d.%m.%Y") if value else "—"
+
+
+def print_order_results(results, description: str) -> None:
+    """Таблиця результатів пошуку замовлень або повідомлення, що збігів немає."""
+    print(f"Умови: {description}\n")
+    if not results:
+        print("Замовлень за заданими умовами не знайдено.")
+        return
+    print_table(
+        ["№", "Прийнято", "Клієнт", "Телефон", "Речей", "Статус", "Сума, грн", "Готовність"],
+        [[o.number, fmt_date(o.accepted_at), o.client.full_name, o.client.phone, items,
+          o.status.label + (" (терм.)" if o.is_urgent else ""), o.total_price,
+          fmt_date(o.ready_date)] for o, items in results],
+    )
+    print(f"\nЗнайдено замовлень: {len(results)}")
 
 
 def print_order_details(order: Order) -> None:
@@ -226,12 +290,6 @@ def action(handler: Callable[..., None]) -> Callable[..., None]:
             print("Операцію перервано, дані не змінено. Програма продовжує роботу.")
         pause()
     return wrapper
-
-
-@action
-def not_implemented() -> None:
-    """Тимчасовий обробник для ще не реалізованих функцій."""
-    print(NOT_IMPLEMENTED_MESSAGE)
 
 
 def run_menu(title: str, items: list[MenuItem], exit_label: str) -> None:
@@ -324,12 +382,29 @@ class ConsoleApp:
         self.app.delete_client(client_id)
         print(f"Клієнта #{client_id} видалено.")
 
+    @action
+    def search_clients(self) -> None:
+        print("Пошук клієнта без урахування регістру (0 — скасувати)")
+        text = ask("Частина ПІБ або телефону")
+        sort_by, descending = ask_sort(CLIENT_SORT_FIELDS, "name")
+        clients = self.app.search_clients(text, sort_by, descending)
+        print()
+        if not clients:
+            print(f"Клієнтів за запитом «{text}» не знайдено.")
+            return
+        print_table(
+            ["ID", "ПІБ", "Телефон", "Зареєстровано", "Замовлень", "Активних"],
+            [[c.id, c.full_name, c.phone, fmt_date(c.registered_at), len(c.orders),
+              len(c.active_orders())] for c in clients],
+        )
+        print(f"\nЗнайдено клієнтів: {len(clients)}")
+
     def clients_menu(self) -> None:
         run_menu("Клієнти", [
             ("1", "Зареєструвати клієнта", self.register_client),
             ("2", "Переглянути всіх клієнтів", self.list_clients),
             ("3", "Переглянути клієнта за ID", self.show_client),
-            ("4", "Знайти клієнта (телефон / ПІБ)", not_implemented),
+            ("4", "Знайти клієнта (ПІБ / телефон)", self.search_clients),
             ("5", "Редагувати клієнта", self.edit_client),
             ("6", "Видалити клієнта", self.delete_client),
         ], exit_label="Назад")
@@ -399,6 +474,26 @@ class ConsoleApp:
         self.app.delete_service(service.id)
         print(f"Послугу «{service.name}» видалено.")
 
+    @action
+    def search_services(self) -> None:
+        print("Пошук послуг (0 — скасувати)")
+        text = ask("Частина назви (Enter — усі послуги)", allow_empty=True)
+        print("Стан: 1 — усі, 2 — лише активні, 3 — лише неактивні")
+        state = ask_optional("Стан (номер)", lambda raw: parse_choice(raw, 3), hint="Enter — усі")
+        active = {None: None, 0: None, 1: True, 2: False}[state]
+        sort_by, descending = ask_sort(SERVICE_SORT_FIELDS, "name")
+        services = self.app.search_services(text, active, sort_by, descending)
+        print()
+        if not services:
+            print("Послуг за заданими умовами не знайдено.")
+            return
+        print_table(
+            ["ID", "Назва", "Ціна, грн", "Днів", "Стан"],
+            [[s.id, s.name, s.base_price, s.duration_days,
+              "активна" if s.is_active else "неактивна"] for s in services],
+        )
+        print(f"\nЗнайдено послуг: {len(services)}")
+
     def price_list_menu(self) -> None:
         run_menu("Прайс-лист послуг", [
             ("1", "Переглянути прайс-лист", self.show_price_list),
@@ -406,6 +501,7 @@ class ConsoleApp:
             ("3", "Редагувати послугу", self.edit_service),
             ("4", "Деактивувати / активувати послугу", self.toggle_service),
             ("5", "Видалити послугу", self.delete_service),
+            ("6", "Пошук, фільтр і сортування послуг", self.search_services),
         ], exit_label="Назад")
 
     # ---------- Оформлення замовлення ----------
@@ -718,13 +814,62 @@ class ConsoleApp:
                   f"{payment['paid_at'].replace('T', ' ')}")
         print_status_history(self.app.get_status_history(number))
 
+    def _run_order_search(self, flt: OrderFilter, ask_order: bool = True) -> None:
+        if ask_order:
+            flt.sort_by, flt.descending = ask_sort(ORDER_SORT_FIELDS, flt.sort_by)
+        results = self.app.search_orders(flt)
+        print()
+        print_order_results(results, flt.describe())
+
+    @action
+    def filter_by_status(self) -> None:
+        print("Фільтр замовлень за статусом (0 — скасувати)")
+        self._run_order_search(OrderFilter(statuses=ask_statuses()))
+
+    @action
+    def filter_by_client(self) -> None:
+        print("Пошук замовлень клієнта без урахування регістру (0 — скасувати)")
+        self._run_order_search(OrderFilter(client_text=ask("Частина ПІБ або телефону")))
+
+    @action
+    def filter_by_item(self) -> None:
+        print("Пошук замовлень за річчю: тип виробу, колір або дефекти (0 — скасувати)")
+        self._run_order_search(OrderFilter(item_text=ask("Текст для пошуку")))
+
+    @action
+    def sort_orders(self) -> None:
+        print("Сортування всіх замовлень (0 — скасувати)")
+        self._run_order_search(OrderFilter())
+
+    @action
+    def advanced_search(self) -> None:
+        print("Розширений пошук: заповніть потрібні умови, Enter — без обмеження (0 — скасувати)")
+        flt = OrderFilter()
+        flt.client_text = ask("Клієнт (частина ПІБ або телефону)", allow_empty=True)
+        flt.item_text = ask("Річ (тип, колір, дефекти)", allow_empty=True)
+        if ask_yes_no("Обмежити за статусом?"):
+            flt.statuses = ask_statuses()
+        flt.date_from = ask_optional("Прийнято від (дд.мм.рррр)", parse_date, hint="Enter — без обмеження")
+
+        def date_to(raw: str) -> date:
+            value = parse_date(raw)
+            if flt.date_from and value < flt.date_from:
+                raise ValidationError("Кінцева дата не може бути ранішою за початкову.")
+            return value
+        flt.date_to = ask_optional("Прийнято до (дд.мм.рррр)", date_to, hint="Enter — без обмеження")
+        flt.urgent_only = ask_yes_no("Лише термінові?")
+        flt.overdue_only = ask_yes_no("Лише прострочені?")
+        self._run_order_search(flt)
+
     def orders_view_menu(self) -> None:
         run_menu("Перегляд і пошук замовлень", [
             ("1", "Усі замовлення", self.list_orders),
             ("2", "Знайти замовлення за номером", self.show_order),
-            ("3", "Фільтр за статусом", not_implemented),
-            ("4", "Фільтр за клієнтом", not_implemented),
-            ("5", "Сортування списку замовлень", not_implemented),
+            ("3", "Фільтр за статусом", self.filter_by_status),
+            ("4", "Пошук за клієнтом (ПІБ / телефон)", self.filter_by_client),
+            ("5", "Пошук за річчю (тип, колір, дефекти)", self.filter_by_item),
+            ("6", "Сортування списку замовлень", self.sort_orders),
+            ("7", "Розширений пошук (кілька умов)", self.advanced_search),
         ], exit_label="Назад")
 
     # ---------- Головне меню ----------
@@ -751,14 +896,18 @@ def print_header() -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=APP_NAME)
+    parser.add_argument("--db", default=None,
+                        help="файл бази даних (за замовчуванням chemclean.db; демо: demo.db)")
+    args = parser.parse_args()
     print_header()
     try:
-        db = Database()
+        db = Database(args.db) if args.db else Database()
         db.initialize()        # створює таблиці лише за першого запуску (FR-29)
     except DatabaseError as error:
         print(error)
         return
-    print("Програму успішно запущено.")
+    print("Програму успішно запущено." + (f" База даних: {args.db}" if args.db else ""))
     try:
         ConsoleApp(DryCleaningService(db)).run()
     except (KeyboardInterrupt, EOFError):

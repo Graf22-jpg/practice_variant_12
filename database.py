@@ -122,6 +122,39 @@ DEFAULT_SERVICES: list[tuple[str, str, int]] = [
 ]
 
 
+def _ufold(value):
+    """SQL-функція UFOLD: рядок без урахування регістру (str.casefold)."""
+    return value.casefold() if isinstance(value, str) else value
+
+
+_UK_ALPHABET = "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя"
+_UK_ORDER = {ch: i for i, ch in enumerate(_UK_ALPHABET)}
+
+
+def _uk_sort_key(text: str) -> list[tuple[int, int]]:
+    """Ключ сортування за українським алфавітом; латиниця й інші символи — після кирилиці."""
+    key = []
+    for ch in text.casefold().replace("ʼ", "").replace("'", "").replace("’", ""):
+        if ch in _UK_ORDER:
+            key.append((1, _UK_ORDER[ch]))
+        elif ch.isspace():
+            key.append((0, 0))
+        else:
+            key.append((2, ord(ch)))
+    return key
+
+
+def _uk_collation(a: str, b: str) -> int:
+    ka, kb = _uk_sort_key(a), _uk_sort_key(b)
+    return (ka > kb) - (ka < kb)
+
+
+def like_pattern(text: str) -> str:
+    """Шаблон для «містить текст» у LIKE … ESCAPE '\\': символи % і _ шукаються буквально."""
+    escaped = text.casefold().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
 class DatabaseError(Exception):
     """Помилка роботи з базою даних (E-19). Повідомлення зрозуміле користувачу."""
 
@@ -165,6 +198,11 @@ class Database:
             self.connection = sqlite3.connect(self.path, timeout=5)
             self.connection.row_factory = sqlite3.Row
             self.connection.execute("PRAGMA foreign_keys = ON;")
+            # Вбудовані LOWER() і LIKE у SQLite не враховують регістр лише для латиниці.
+            # UFOLD(text) робить це для будь-якої мови (кирилиця теж) прямо в SQL-запитах.
+            self.connection.create_function("UFOLD", 1, _ufold, deterministic=True)
+            # Сортування текстів за українським алфавітом: ORDER BY … COLLATE UK
+            self.connection.create_collation("UK", _uk_collation)
         except sqlite3.Error as error:
             raise DatabaseError(f"Не вдалося відкрити базу даних {self.path}: {error}") from error
 
