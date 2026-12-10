@@ -92,6 +92,17 @@ ALLOWED_TRANSITIONS: dict[OrderStatus, set[OrderStatus]] = {
 }
 
 
+class PaymentMethod(Enum):
+    """Спосіб оплати під час видачі замовлення (BR-13)."""
+
+    CASH = "Готівка"
+    CARD = "Картка"
+
+    @property
+    def label(self) -> str:
+        return self.value
+
+
 class Material(Enum):
     """Матеріал речі та коефіцієнт вартості (BR-03)."""
 

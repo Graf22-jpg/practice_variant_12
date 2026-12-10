@@ -16,6 +16,7 @@
 | `Order` | Замовлення (квитанція) | number, client: Client, accepted_at, ready_date, is_urgent, status: OrderStatus, discount, total_price, issued_at, items: list[OrderItem] | is_editable(), add_item(), remove_item(), set_urgent(), validate(), calculate_total(), calculate_ready_date(), recalculate(), can_change_to(), change_status(), cancel(), issue(), is_overdue() |
 | `OrderItem` | Річ у замовленні | id, item_type, material: Material, color, defects, price, services: dict[Service, Decimal] | add_service(), remove_service(), has_service(), max_duration(), calculate_price() |
 | `OrderStatus` (enum) | Стан замовлення | ACCEPTED, IN_PROGRESS, READY, ISSUED, CANCELLED | label, is_active |
+| `PaymentMethod` (enum) | Спосіб оплати при видачі | CASH, CARD | label |
 | `Material` (enum) | Матеріал речі та його коефіцієнт | NORMAL (1.0), DELICATE (1.3), LEATHER_FUR (1.5) | label, coefficient |
 
 Кожен клас має метод `__str__()` для зрозумілого відображення об'єкта. Назви атрибутів і методів записано в стилі Python (snake_case), як у коді `models.py`.
@@ -117,7 +118,19 @@
 | `changed_at` | TEXT | NOT NULL | Дата й час зміни (ISO, до секунд) |
 | `comment` | TEXT | NULL | Пояснення («Речі передано в обробку», причина скасування) |
 
-### 4.6. `order_item_services` (проміжна таблиця)
+### 4.6. `payments`
+
+Додано на етапі завершення бізнес-процесу ([business-check.md](business-check.md)). Одне замовлення має не більше однієї оплати (зв'язок 1 : 0..1).
+
+| Поле | Тип | Обмеження | Опис |
+|---|---|---|---|
+| `payment_id` | INTEGER | **PRIMARY KEY**, AUTOINCREMENT | Ідентифікатор оплати |
+| `order_id` | INTEGER | NOT NULL, **UNIQUE**, **FOREIGN KEY** → `orders.order_id`, ON DELETE CASCADE | Оплачене замовлення; UNIQUE не дає оплатити двічі |
+| `amount` | NUMERIC | NOT NULL, CHECK (amount > 0) | Сплачена сума (повна вартість замовлення, BR-13) |
+| `method` | TEXT | NOT NULL, CHECK (method IN ('CASH','CARD')) | Спосіб оплати |
+| `paid_at` | TEXT | NOT NULL | Дата й час оплати |
+
+### 4.7. `order_item_services` (проміжна таблиця)
 
 | Поле | Тип | Обмеження | Опис |
 |---|---|---|---|
@@ -136,6 +149,7 @@
 | `orders` | `order_id` | `client_id` | `clients.client_id` | Видалення клієнта заборонене, якщо є активні замовлення (BR-10) |
 | `order_items` | `item_id` | `order_id` | `orders.order_id` | `ON DELETE CASCADE` |
 | `order_status_history` | `history_id` | `order_id` | `orders.order_id` | `ON DELETE CASCADE` |
+| `payments` | `payment_id` | `order_id` (UNIQUE) | `orders.order_id` | `ON DELETE CASCADE` |
 | `order_item_services` | (`item_id`, `service_id`) | `item_id`, `service_id` | `order_items.item_id`, `services.service_id` | `ON DELETE CASCADE` для `item_id` |
 
 У SQLite зовнішні ключі вмикаються командою `PRAGMA foreign_keys = ON;`, яку виконує `database.py` при кожному з'єднанні.

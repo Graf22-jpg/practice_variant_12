@@ -22,6 +22,7 @@ from models import (
     Order,
     OrderItem,
     OrderStatus,
+    PaymentMethod,
     Service,
     ValidationError,
     money,
@@ -350,6 +351,65 @@ class DryCleaningService:
         order.cancel()                                # BR-09, E-13
         self._save_status(order, old_status, f"Скасовано: {reason}" if reason else "Скасовано")
         return order
+
+    # ---------- Завершення процесу: видача (FR-22, BR-13) ----------
+
+    def issue_order(self, number: int, method: PaymentMethod) -> tuple[Order, bool]:
+        """Видає готове замовлення клієнту після підтвердження оплати.
+
+        Однією транзакцією:
+          UPDATE orders (статус «Видано», дата видачі) — лише якщо статус ще «Готово»;
+          INSERT payments (сума, спосіб, час) — UNIQUE(order_id) не дає оплатити двічі;
+          INSERT order_status_history.
+        Повертає (замовлення, чи став клієнт постійним після цієї видачі).
+        """
+        order = self.get_order(number)
+        if order.status is OrderStatus.ISSUED:                                 # повторне завершення
+            raise BusinessRuleError(
+                f"Замовлення №{number} вже видано {order.issued_at:%d.%m.%Y}. Повторна видача неможлива."
+            )
+        was_regular = order.client.is_regular()
+        order.issue(payment_confirmed=True)                                    # BR-13, E-14
+        paid_at = datetime.now().isoformat(timespec="seconds")
+        with self.db.transaction() as cur:
+            cur.execute(
+                """UPDATE orders SET status = 'ISSUED', issued_at = ?
+                   WHERE order_id = ? AND status = 'READY'""",
+                (order.issued_at.isoformat(), order.number),
+            )
+            if cur.rowcount != 1:
+                raise BusinessRuleError("Статус замовлення вже змінено. Видачу не виконано.")
+            cur.execute(
+                "INSERT INTO payments (order_id, amount, method, paid_at) VALUES (?, ?, ?, ?)",
+                (order.number, str(order.total_price), method.name, paid_at),
+            )
+            self._add_history(
+                cur, order.number, OrderStatus.ISSUED,
+                f"Видано клієнту. Оплата: {method.label.lower()}, {order.total_price} грн",
+            )
+        became_regular = not was_regular and order.client.is_regular()
+        return order, became_regular
+
+    def get_payment(self, number: int) -> sqlite3.Row | None:
+        return self.db.fetch_one("SELECT * FROM payments WHERE order_id = ?", (number,))
+
+    # ---------- Контроль прострочених замовлень (FR-26, BR-12) ----------
+
+    def list_overdue_orders(self, today: date | None = None) -> list[tuple[Order, int]]:
+        """Замовлення «Прийнято»/«В роботі» з минулою датою готовності та дні прострочення."""
+        today = today or date.today()
+        rows = self.db.fetch_all(
+            """SELECT o.*, c.full_name, c.phone, c.registered_at
+               FROM orders AS o JOIN clients AS c ON c.client_id = o.client_id
+               WHERE o.status IN ('ACCEPTED', 'IN_PROGRESS') AND o.ready_date < ?
+               ORDER BY o.ready_date, o.order_id""",
+            (today.isoformat(),),
+        )
+        result = []
+        for row in rows:
+            order = order_from_row(row, client_from_row(row))
+            result.append((order, (today - order.ready_date).days))
+        return result
 
     def get_status_history(self, number: int) -> list[sqlite3.Row]:
         return self.db.fetch_all(

@@ -67,6 +67,16 @@ digraph ER {
       <tr><td align="left">comment</td><td align="left">TEXT NULL</td></tr>
     </table>>];
 
+  payments [label=<
+    <table border="0" cellborder="1" cellspacing="0" cellpadding="4">
+      <tr><td bgcolor="#e2f0d9" colspan="2"><b>payments</b></td></tr>
+      <tr><td align="left"><b>PK</b> payment_id</td><td align="left">INTEGER</td></tr>
+      <tr><td port="pay_fk" align="left"><b>FK</b> order_id</td><td align="left">INTEGER NOT NULL UNIQUE → orders</td></tr>
+      <tr><td align="left">amount</td><td align="left">NUMERIC NOT NULL CHECK (&gt; 0)</td></tr>
+      <tr><td align="left">method</td><td align="left">TEXT NOT NULL CHECK (CASH, CARD)</td></tr>
+      <tr><td align="left">paid_at</td><td align="left">TEXT NOT NULL</td></tr>
+    </table>>];
+
   clients:client_id:e -> orders:client_fk:w [dir=both, arrowtail=tee, arrowhead=crow, taillabel="1", headlabel="0..*", labeldistance=2.2];
   orders:order_id:e -> order_items:order_fk:w [dir=both, arrowtail=tee, arrowhead=crow, taillabel="1", headlabel="1..20", labeldistance=2.2];
   order_items:item_id:e -> order_item_services:oi_fk:w [dir=both, arrowtail=tee, arrowhead=crow, taillabel="1", headlabel="1..*", labeldistance=2.2];
@@ -74,4 +84,5 @@ digraph ER {
   { rank=same; order_items; services; }
   orders:order_id:e -> order_status_history:hist_fk:w [dir=both, arrowtail=tee, arrowhead=crow, taillabel="1", headlabel="1..*", labeldistance=2.2];
   { rank=same; order_items; order_status_history; }
+  orders:order_id:e -> payments:pay_fk:w [dir=both, arrowtail=tee, arrowhead=teeodot, taillabel="1", headlabel="0..1", labeldistance=2.2];
 }

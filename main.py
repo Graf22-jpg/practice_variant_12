@@ -21,6 +21,7 @@ from models import (
     Order,
     OrderItem,
     OrderStatus,
+    PaymentMethod,
     ValidationError,
     money,
     normalize_phone,
@@ -159,13 +160,17 @@ def print_client_card(client) -> None:
 
 def print_totals(order: Order) -> None:
     items_sum = money(sum((item.price for item in order.items), Decimal("0")))
-    print(f"  {'Сума за речі:':<17}{items_sum} грн")
+    print(f"  {'Сума за речі:':<18}{items_sum} грн")
     if order.is_urgent:
         markup = money(items_sum * (URGENT_MARKUP - 1))
-        print(f"  {'Терміновість:':<17}+{markup} грн (+50 %)")
+        print(f"  {'Терміновість:':<18}+{markup} грн (+50 %)")
     if order.discount:
-        print(f"  {'Знижка:':<17}-{order.discount} грн ({int(REGULAR_DISCOUNT * 100)} %, постійний клієнт)")
-    print(f"  {'ДО СПЛАТИ:':<17}{order.total_price} грн")
+        print(f"  {'Знижка:':<18}-{order.discount} грн ({int(REGULAR_DISCOUNT * 100)} %, постійний клієнт)")
+    final_label = {
+        OrderStatus.ISSUED: "СПЛАЧЕНО:",
+        OrderStatus.CANCELLED: "Сума (скасовано):",
+    }.get(order.status, "ДО СПЛАТИ:")
+    print(f"  {final_label:<18}{order.total_price} грн")
 
 
 # ---------- Меню ----------
@@ -451,7 +456,7 @@ class ConsoleApp:
         for i, item in enumerate(order.items, start=1):
             print(f"  {i}. {item}")
         print_totals(order)
-        print(f"  {'Дата готовності:':<17}{fmt_date(order.ready_date)}")
+        print(f"  {'Дата готовності:':<18}{fmt_date(order.ready_date)}")
 
         if not ask_yes_no("Підтвердити замовлення?"):
             print("Замовлення не збережено.")
@@ -470,7 +475,7 @@ class ConsoleApp:
         for item in order.items:
             print(f"  [ID {item.id}] {item}")
         print_totals(order)
-        print(f"  {'Дата готовності:':<17}{fmt_date(order.ready_date)}")
+        print(f"  {'Дата готовності:':<18}{fmt_date(order.ready_date)}")
 
     @action
     def add_order_item(self, number: int) -> None:
@@ -590,6 +595,67 @@ class ConsoleApp:
         self.app.cancel_order(number, reason)
         print(f"Замовлення №{number} скасовано.")
 
+    # ---------- Завершення процесу: видача ----------
+
+    @action
+    def issue_order(self) -> None:
+        number = ask_int("Номер замовлення (0 — скасувати)")
+        order = self.app.get_order(number)
+        print()
+        self._print_order_short(order)
+
+        # перевірка, чи можна завершити, ще до запиту оплати (BR-13, E-14)
+        if order.status is OrderStatus.ISSUED:
+            print(f"Замовлення вже видано {fmt_date(order.issued_at)}. Повторна видача неможлива.")
+            return
+        if order.status is OrderStatus.CANCELLED:
+            print("Замовлення скасовано, видати його неможливо.")
+            return
+        if order.status is not OrderStatus.READY:
+            print(f"Замовлення ще не готове (статус «{order.status.label}»). "
+                  f"Планова дата готовності: {fmt_date(order.ready_date)}.")
+            return
+
+        print("\nРечі до видачі:")
+        for i, item in enumerate(order.items, start=1):
+            print(f"  {i}. {item}")
+        print_totals(order)
+
+        methods = list(PaymentMethod)
+        for i, m in enumerate(methods, start=1):
+            print(f"   {i}. {m.label}")
+
+        def to_method(raw: str) -> PaymentMethod:
+            if raw.isdigit() and 1 <= int(raw) <= len(methods):
+                return methods[int(raw) - 1]
+            raise ValidationError(f"Оберіть номер від 1 до {len(methods)}.")
+        method = ask("Спосіб оплати (номер)", to_method)
+
+        if not ask_yes_no(f"Оплату {order.total_price} грн отримано повністю?"):
+            print("Оплату не підтверджено. Замовлення не видано, статус залишається «Готово».")
+            return
+        order, became_regular = self.app.issue_order(number, method)
+        print(f"\nЗамовлення №{number} видано {fmt_date(order.issued_at)}. "
+              f"Оплачено: {order.total_price} грн ({method.label.lower()}).")
+        if became_regular:
+            print(f"Клієнт {order.client.full_name} став постійним: "
+                  f"на наступні замовлення діє знижка 5 %.")
+
+    # ---------- Контроль прострочених ----------
+
+    @action
+    def list_overdue(self) -> None:
+        overdue = self.app.list_overdue_orders()
+        if not overdue:
+            print("Прострочених замовлень немає.")
+            return
+        print_table(
+            ["№", "Клієнт", "Телефон", "Статус", "Готовність", "Прострочено, дн."],
+            [[o.number, o.client.full_name, o.client.phone, o.status.label,
+              fmt_date(o.ready_date), days] for o, days in overdue],
+        )
+        print(f"\nУсього прострочених: {len(overdue)}")
+
     # ---------- Перегляд замовлень ----------
 
     @action
@@ -611,6 +677,11 @@ class ConsoleApp:
         number = ask_int("Номер замовлення (0 — скасувати)")
         print()
         print_order_details(self.app.get_order(number))
+        payment = self.app.get_payment(number)
+        if payment:
+            print(f"  Оплата:          {money(Decimal(str(payment['amount'])))} грн, "
+                  f"{PaymentMethod[payment['method']].label.lower()}, "
+                  f"{payment['paid_at'].replace('T', ' ')}")
         print_status_history(self.app.get_status_history(number))
 
     def orders_view_menu(self) -> None:
@@ -633,8 +704,8 @@ class ConsoleApp:
             ("5", "Змінити склад замовлення", self.edit_order),
             ("6", "Змінити статус замовлення", self.change_status),
             ("7", "Скасувати замовлення", self.cancel_order),
-            ("8", "Видати замовлення клієнту", not_implemented),
-            ("9", "Прострочені замовлення", not_implemented),
+            ("8", "Видати замовлення клієнту", self.issue_order),
+            ("9", "Прострочені замовлення", self.list_overdue),
         ], exit_label="Вихід")
 
 
