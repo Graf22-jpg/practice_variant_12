@@ -109,6 +109,7 @@ practice_variant_12/
 - [Пошук, фільтрація та сортування](docs/search-check.md)
 - [Патерн проєктування Strategy](docs/design-pattern.md)
 - [Рефакторинг та інтеграційна перевірка](docs/integration-check.md)
+- [Тест-план](docs/test-plan.md) та [тест-кейси](docs/test-cases.md)
 - [Стани замовлення](docs/states.md) та [UML State Machine Diagram](docs/state-diagram.png)
 - [SQL-схема бази даних](docs/schema.sql) (таблиці створюються програмно в `database.py`)
 - [Структура даних (класи, таблиці, ключі)](docs/data-model.md) та [діаграми класів і ER](docs/class-diagram.png)
