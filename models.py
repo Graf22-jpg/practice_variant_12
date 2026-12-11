@@ -440,12 +440,20 @@ class Order:
                 "Склад можна змінювати лише для прийнятого замовлення."   # E-15
             )
 
-    def add_item(self, item: OrderItem) -> None:
+    def is_full(self) -> bool:
+        """BR-07: у замовленні вже максимальна кількість речей."""
+        return len(self.items) >= MAX_ITEMS_IN_ORDER
+
+    def ensure_can_add_item(self) -> None:
+        """Чи можна додати ще одну річ. Викликається ДО введення даних речі (BUG-02)."""
         self._ensure_editable()
+        if self.is_full():
+            raise BusinessRuleError(f"У замовленні може бути не більше {MAX_ITEMS_IN_ORDER} речей.")
+
+    def add_item(self, item: OrderItem) -> None:
+        self.ensure_can_add_item()
         if not item.services:
             raise BusinessRuleError("Додайте до речі хоча б одну послугу.")  # E-08
-        if len(self.items) >= MAX_ITEMS_IN_ORDER:
-            raise BusinessRuleError(f"У замовленні може бути не більше {MAX_ITEMS_IN_ORDER} речей.")
         self.items.append(item)
         self.recalculate()
 

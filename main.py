@@ -30,6 +30,7 @@ from console import (
 from database import Database, DatabaseError
 from models import (
     TRANSITION_EVENTS,
+    MAX_ITEMS_IN_ORDER,
     BusinessRuleError,
     Client,
     Material,
@@ -436,6 +437,9 @@ class ConsoleApp:
             item = self._ask_item()
             order.add_item(item)
             print(f"Додано: {item}")
+            if order.is_full():                     # BUG-01: 21-шу річ не пропонуємо
+                print(f"Досягнуто максимальної кількості речей у замовленні ({MAX_ITEMS_IN_ORDER}).")
+                break
             if not ask_yes_no("Додати ще одну річ?"):
                 break
 
@@ -468,6 +472,7 @@ class ConsoleApp:
 
     @action
     def add_order_item(self, number: int) -> None:
+        self.app.get_order(number).ensure_can_add_item()   # BUG-02: ліміт до введення даних
         print("Нова річ (0 — скасувати)")
         order = self.app.add_item_to_order(number, self._ask_item())
         print("\nРіч додано. Оновлене замовлення:")

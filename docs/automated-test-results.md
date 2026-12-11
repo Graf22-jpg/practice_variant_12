@@ -9,6 +9,8 @@
 python -m unittest discover -s tests -v
 ```
 
+> **Оновлення (день 19).** Дефекти BUG-01..03 виправлено, тести дефектів тепер проходять, додано тести відповідності документації. Актуальний результат: **118 тестів, усі `ok`**. Див. [розділ 9](#9-повторний-запуск-після-виправлення-дефектів-день-19). Розділи 1–8 описують запуск дня 18.
+
 ## 1. Підсумок
 
 | Показник | Значення |
@@ -250,3 +252,57 @@ FAILED (failures=1)
 2. 101 тест з 104 проходить. 3 тести фіксують відомі дефекти BUG-01..03, знайдені під час ручного тестування (день 17); їх позначено як очікувані падіння.
 3. Тести повторювані: два запуски поспіль дали однаковий результат, основна база `chemclean.db` не змінилася.
 4. Навмисне внесення помилки в код було виявлено тестом із зрозумілим повідомленням. Отже, тести перевіряють фактичну поведінку програми, а не лише запускають її.
+
+## 9. Повторний запуск після виправлення дефектів (день 19)
+
+**Дата:** 11.12.2026. **Середовище:** те саме. **Команда:** `python -m unittest discover -s tests -v`.
+
+```text
+----------------------------------------------------------------------
+Ran 118 tests in 3.678s
+
+OK
+```
+
+| Файл | Тестів | Зміни на дні 19 |
+|---|---|---|
+| `test_architecture.py` | 7 | — |
+| `test_database.py` | 12 | — |
+| `test_documentation.py` | 9 | **новий**: ER-діаграма й `schema.sql` відповідають схемі SQLite, діаграма станів — `ALLOWED_TRANSITIONS`, діаграма класів — генератору, діаграми послідовності — методам класів, посилання README — наявним файлам |
+| `test_integration.py` | 4 | з'єднання з базою в допоміжному методі тепер явно закривається (раніше `with sqlite3.connect(...)` лише завершував транзакцію) |
+| `test_known_bugs.py` | 8 | замість 3 тестів з `@expectedFailure` — 8 регресійних тестів BUG-01..03 без цього декоратора |
+| `test_models.py` | 18 | — |
+| `test_pricing.py` | 10 | — |
+| `test_search.py` | 12 | — |
+| `test_services.py` | 14 | — |
+| `test_states.py` | 12 | — |
+| `test_validation.py` | 12 | — |
+| **Разом** | **118** | |
+
+Вивід нових і змінених тестів:
+
+```text
+test_class_diagram_is_generated_from_current_code (test_documentation.ClassDiagramTests)
+Генератор, запущений на копії проєкту, дає той самий class-diagram.dot, що в docs/. ... ok
+test_foreign_keys_match_database (test_documentation.ErDiagramTests) ... ok
+test_schema_sql_matches_database_module (test_documentation.ErDiagramTests) ... ok
+test_tables_and_columns_match_database (test_documentation.ErDiagramTests) ... ok
+test_strategy_classes_exist (test_documentation.PatternDiagramTests) ... ok
+test_links_in_readme_point_to_existing_files (test_documentation.ReadmeTests) ... ok
+test_order_creation_diagram (test_documentation.SequenceDiagramTests) ... ok
+test_order_issue_diagram (test_documentation.SequenceDiagramTests) ... ok
+test_transitions_match_model (test_documentation.StateDiagramTests) ... ok
+test_order_model_reports_full (test_known_bugs.Bug01Tests) ... ok
+test_order_with_20_items_is_saved_without_21st_question (test_known_bugs.Bug01Tests) ... ok
+test_ensure_can_add_item_raises_for_full_order (test_known_bugs.Bug02Tests) ... ok
+test_full_order_rejects_new_item_before_input (test_known_bugs.Bug02Tests) ... ok
+test_folder_instead_of_file_is_translated (test_known_bugs.Bug03Tests) ... ok
+test_missing_folder_message_is_ukrainian (test_known_bugs.Bug03Tests) ... ok
+test_program_prints_message_and_exits_without_traceback (test_known_bugs.Bug03Tests) ... ok
+test_translate_error_for_unable_to_open (test_known_bugs.Bug03Tests) ... ok
+```
+
+Що перевірено, щоб нові тести справді знаходили розбіжності. В окремій копії проєкту назву методу на діаграмі послідовності змінено на неіснуючу, а з моделі станів прибрано перехід «Прийнято → Скасовано». Обидва тести відповідності отримали статус `FAIL`, і за повідомленням було видно, що саме не збігається. Копію після перевірки видалено.
+
+Основна база `chemclean.db` до і після запуску: MD5 `c9e012765acc03a04518199da42f268f`, без змін.
+

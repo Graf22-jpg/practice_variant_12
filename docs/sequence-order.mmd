@@ -1,0 +1,66 @@
+sequenceDiagram
+    autonumber
+    actor R as Приймальник
+    participant UI as ConsoleApp<br/>(main.py)
+    participant S as DryCleaningService<br/>(services.py)
+    participant O as Order / OrderItem<br/>(models.py)
+    participant P as Tariff, DiscountPolicy<br/>(pricing.py)
+    participant DB as Database<br/>(database.py)
+    participant L as SQLite<br/>(chemclean.db)
+
+    R->>UI: пункт меню «3. Оформити замовлення»
+    UI->>S: list_services(only_active=True)
+    S->>DB: fetch_all(SELECT … FROM services)
+    DB->>L: SELECT
+    L-->>DB: рядки прайс-листа
+    DB-->>S: rows
+    S-->>UI: list[Service]
+    R->>UI: телефон клієнта
+    UI->>S: find_client_by_phone(phone)
+    S->>DB: fetch_one(SELECT * FROM clients WHERE phone = ?)
+    DB-->>S: row або None
+    alt клієнта не знайдено
+        R->>UI: «так», ПІБ
+        UI->>O: Client(full_name, phone) — ще без id
+    end
+    UI->>S: new_order(client)
+    S->>O: Order(client)
+    S-->>UI: чернетка замовлення (status = ACCEPTED)
+    loop кожна річ (1–20, BR-07)
+        R->>UI: тип, матеріал, колір, дефекти, ID послуг
+        UI->>O: OrderItem(...), add_service(service)
+        UI->>O: order.add_item(item)
+        O->>O: ensure_can_add_item()
+        O->>P: tariff.apply_price(сума), discount_policy.discount(...)
+        P-->>O: сума, знижка
+        O->>P: tariff.term_days(найдовша послуга)
+        P-->>O: строк, дні
+        opt order.is_full()
+            UI-->>R: «Досягнуто максимальної кількості речей (20)»
+        end
+    end
+    R->>UI: терміновість (так/ні)
+    UI->>O: set_urgent(...) → set_tariff(tariff_for(...))
+    UI-->>R: склад, вартість, дата готовності
+    R->>UI: «Підтвердити замовлення?» — так
+    UI->>S: save_order(order)
+    S->>O: validate(), recalculate()
+    S->>DB: transaction()
+    DB->>L: BEGIN
+    S->>L: SELECT — повторна перевірка клієнта та активності послуг
+    opt новий клієнт
+        S->>L: INSERT INTO clients
+    end
+    S->>L: INSERT INTO orders (status = 'ACCEPTED')
+    L->>L: тригер trg_orders_initial_status
+    S->>L: INSERT INTO order_items, order_item_services (price_snapshot)
+    S->>L: INSERT INTO order_status_history
+    alt усі запити успішні
+        DB->>L: COMMIT
+        S-->>UI: номер замовлення
+        UI-->>R: «Замовлення прийнято. Номер квитанції: N»
+    else помилка SQLite
+        DB->>L: ROLLBACK
+        DB-->>UI: DatabaseError (translate_error)
+        UI-->>R: повідомлення українською, «Зміни не збережено»
+    end

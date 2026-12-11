@@ -186,6 +186,8 @@ def translate_error(error: Exception) -> str:
         return "Помилка бази даних: база зайнята іншою програмою. Спробуйте ще раз."
     if isinstance(error, sqlite3.DatabaseError) and "not a database" in text:
         return "Помилка бази даних: файл бази пошкоджений або не є базою SQLite."
+    if isinstance(error, sqlite3.OperationalError) and "unable to open" in text:
+        return "Помилка бази даних: файл неможливо відкрити (немає доступу або вказано папку замість файла)."
     return f"Помилка бази даних: {text}."
 
 
@@ -194,6 +196,11 @@ class Database:
 
     def __init__(self, path: str | Path = DEFAULT_DB_PATH) -> None:
         self.path = str(path)
+        if self.path != ":memory:":
+            folder = Path(self.path).absolute().parent
+            if not folder.is_dir():                              # BUG-03
+                raise DatabaseError(
+                    f"Не вдалося відкрити базу даних {self.path}: папки {folder} не існує.")
         try:
             self.connection = sqlite3.connect(self.path, timeout=5)
             self.connection.row_factory = sqlite3.Row
@@ -204,7 +211,7 @@ class Database:
             # Сортування текстів за українським алфавітом: ORDER BY … COLLATE UK
             self.connection.create_collation("UK", _uk_collation)
         except sqlite3.Error as error:
-            raise DatabaseError(f"Не вдалося відкрити базу даних {self.path}: {error}") from error
+            raise DatabaseError(f"Не вдалося відкрити базу даних {self.path}. {translate_error(error)}") from error
 
     def initialize(self) -> None:
         """Створює таблиці, якщо їх ще немає (FR-29), і заповнює прайс-лист (FR-10)."""

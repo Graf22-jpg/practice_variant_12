@@ -1,0 +1,34 @@
+sequenceDiagram
+    autonumber
+    actor R as Приймальник
+    participant UI as ConsoleApp<br/>(main.py)
+    participant S as DryCleaningService<br/>(services.py)
+    participant O as Order<br/>(models.py)
+    participant DB as Database<br/>(database.py)
+    participant L as SQLite<br/>(chemclean.db)
+
+    R->>UI: пункт меню «8. Видати замовлення клієнту», номер
+    UI->>S: get_order(number)
+    S->>DB: fetch_one / fetch_all
+    DB->>L: SELECT orders, order_items, services, clients
+    L-->>DB: рядки
+    DB-->>S: rows
+    S-->>UI: Order
+    alt статус не «Готово» (E-14)
+        UI-->>R: «Замовлення ще не готове» / «вже видано» / «скасовано»
+    else статус «Готово»
+        UI-->>R: речі та сума до сплати
+        R->>UI: спосіб оплати, «Оплату отримано повністю?» — так
+        UI->>S: issue_order(number, method)
+        S->>O: issue(payment_confirmed=True)
+        O->>O: change_status(ISSUED), issued_at
+        S->>DB: transaction()
+        DB->>L: BEGIN
+        S->>L: UPDATE orders SET status='ISSUED' … WHERE status='READY'
+        L->>L: тригери trg_orders_status_transition, trg_orders_issued_date
+        S->>L: INSERT INTO payments (UNIQUE order_id)
+        S->>L: INSERT INTO order_status_history
+        DB->>L: COMMIT
+        S-->>UI: (order, became_regular)
+        UI-->>R: «Замовлення №N видано», за потреби «клієнт став постійним»
+    end

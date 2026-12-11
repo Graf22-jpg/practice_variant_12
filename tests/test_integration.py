@@ -43,8 +43,11 @@ class EndToEndTests(unittest.TestCase):
         return output
 
     def query(self, sql: str, params: tuple = ()) -> list[tuple]:
-        with sqlite3.connect(self.db_path) as conn:
+        conn = sqlite3.connect(self.db_path)
+        try:
             return conn.execute(sql, params).fetchall()
+        finally:
+            conn.close()          # «with sqlite3.connect» лише завершує транзакцію, а не закриває файл
 
     def counts(self) -> dict[str, int]:
         return {t: self.query(f"SELECT COUNT(*) FROM {t}")[0][0] for t in TABLES}
