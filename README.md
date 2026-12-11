@@ -78,8 +78,10 @@ python main.py --db demo.db    # запуск програми з демонст
 ## Запуск автоматизованих тестів
 
 ```bash
-python -m unittest discover tests
+python -m unittest discover -s tests -v
 ```
+
+Тести працюють з окремою тимчасовою базою (`:memory:` або тимчасовий файл) і не змінюють `chemclean.db`. Результати: [docs/automated-test-results.md](docs/automated-test-results.md).
 
 ## Структура проєкту
 
@@ -111,6 +113,7 @@ practice_variant_12/
 - [Рефакторинг та інтеграційна перевірка](docs/integration-check.md)
 - [Тест-план](docs/test-plan.md) та [тест-кейси](docs/test-cases.md)
 - [Результати ручного тестування](docs/manual-test-results.md) та [звіти про дефекти](docs/bug-reports.md)
+- [Результати автоматизованого тестування (unittest)](docs/automated-test-results.md)
 - [Стани замовлення](docs/states.md) та [UML State Machine Diagram](docs/state-diagram.png)
 - [SQL-схема бази даних](docs/schema.sql) (таблиці створюються програмно в `database.py`)
 - [Структура даних (класи, таблиці, ключі)](docs/data-model.md) та [діаграми класів і ER](docs/class-diagram.png)
