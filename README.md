@@ -7,7 +7,7 @@
 - **Варіант:** 12
 - **Рівень складності:** I (високий, 10–12 балів)
 - **Виконав:** Турчак Богдан Богданович, група ІС 23-01
-- **Підсумковий звіт:** [docs/final-report.pdf](docs/final-report.pdf)
+- **Підсумковий звіт:** [docs/final-report.docx](docs/final-report.docx) (Word), [docs/final-report.pdf](docs/final-report.pdf)
 
 ## Призначення
 
@@ -77,6 +77,15 @@ python main.py --db demo.db    # запуск із демонстраційно�
 
 Робоча база `chemclean.db` при цьому не змінюється.
 
+### Перегляд вмісту бази
+
+```bash
+python tools/show_db.py demo.db        # таблиці, кількість записів, зовнішні ключі, тригери
+python tools/show_db.py demo.db 11     # + записи замовлення №11 в усіх пов'язаних таблицях
+```
+
+База відкривається лише для читання.
+
 ## Запуск автоматизованих тестів
 
 ```bash
@@ -141,12 +150,12 @@ practice_variant_12/
 ├── README.md
 ├── docs/            # вимоги, UML-діаграми, тестова документація, підсумковий звіт
 ├── tests/           # автоматизовані тести (118)
-└── tools/           # генерація UML Class Diagram з коду
+└── tools/           # генерація UML Class Diagram з коду; show_db.py — перегляд вмісту бази
 ```
 
 ## Документація
 
-**Підсумковий звіт:** [docs/final-report.pdf](docs/final-report.pdf)
+**Підсумковий звіт:** [docs/final-report.docx](docs/final-report.docx) (Word, оформлений за вимогами коледжу) і [docs/final-report.pdf](docs/final-report.pdf)
 
 Аналіз і вимоги:
 - [Аналіз предметної області](docs/domain-analysis.md)
